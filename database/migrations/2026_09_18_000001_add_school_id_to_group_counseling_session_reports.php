@@ -19,7 +19,11 @@ return new class extends Migration
 {
     public function up(): void
     {
-        if (Schema::hasColumn('group_counseling_session_reports', 'school_id')) {
+        // On a fresh database this file runs before the table's own create
+        // migration (2026_11_15_211114); the column is then added right after
+        // the table is created, by 2026_11_15_211116.
+        if (! Schema::hasTable('group_counseling_session_reports')
+            || Schema::hasColumn('group_counseling_session_reports', 'school_id')) {
             return;
         }
 
@@ -31,7 +35,8 @@ return new class extends Migration
 
     public function down(): void
     {
-        if (!Schema::hasColumn('group_counseling_session_reports', 'school_id')) {
+        if (! Schema::hasTable('group_counseling_session_reports')
+            || ! Schema::hasColumn('group_counseling_session_reports', 'school_id')) {
             return;
         }
 
