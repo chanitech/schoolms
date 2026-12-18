@@ -23,9 +23,8 @@
             <div class="card-body">
                 <p class="text-muted mb-2">
                     Share these with <strong>{{ $creds['name'] }}</strong> now — this won't be shown again.
-                    Guardians log in with their phone number, not email; their default password is
-                    @if(!empty($creds['password_note'])) <strong>{{ $creds['password_note'] }}</strong> @else the password shown below @endif,
-                    and they should change it after logging in.
+                    Guardians log in with their phone number, not email, and the temporary password below.
+                    They will be asked to choose their own password the first time they log in.
                 </p>
                 <div class="table-responsive">
                     <table class="table table-bordered table-sm mb-0" style="max-width:420px">

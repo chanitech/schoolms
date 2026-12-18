@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Staff;
 use App\Models\User;
 use App\Models\Department;
+use App\Support\TemporaryPassword;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -55,16 +56,19 @@ class StaffController extends Controller
             'biometric_id'  => ['nullable', 'string', 'max:50', Rule::unique('staff', 'biometric_id')->where('school_id', $schoolId)],
         ]);
 
-        // Create user — default password is the staff member's own phone
-        // number, so it's something they already know and can be told
-        // plainly ("your phone number") without a separate secret to share.
+        // Create user with a random temporary password — never the phone
+        // number, which anyone can know. They choose their own password the
+        // first time they log in.
+        $temporaryPassword = TemporaryPassword::generate();
+
         $user = User::create([
             'first_name' => $request->first_name,
             'last_name'  => $request->last_name,
             'name'       => $request->first_name . ' ' . $request->last_name,
             'email'      => $request->email,
-            'password'   => Hash::make($request->phone),
+            'password'   => Hash::make($temporaryPassword),
         ]);
+        $user->forceFill(['must_change_password' => true])->save();
 
         // Assign roles to user
         $user->syncRoles($request->roles);
@@ -92,8 +96,7 @@ class StaffController extends Controller
                          ->with('new_staff_credentials', [
                              'name'        => $user->name,
                              'email'       => $user->email,
-                             'password'    => $request->phone,
-                             'password_note' => 'their phone number',
+                             'password'    => $temporaryPassword,
                              'school_code' => app()->bound('currentSchool') ? app('currentSchool')->slug : null,
                          ]);
     }
