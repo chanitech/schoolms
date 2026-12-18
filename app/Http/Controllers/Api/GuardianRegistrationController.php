@@ -7,6 +7,7 @@ use App\Models\Guardian;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\User;
+use App\Support\TemporaryPassword;
 use Carbon\Carbon;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -221,7 +222,9 @@ class GuardianRegistrationController extends Controller
         $plainPassword = null;
 
         if (! $user) {
-            $plainPassword = $phone;
+            // Random, never the phone number (anyone can know that). The
+            // parent replaces it with their own at first login.
+            $plainPassword = TemporaryPassword::generate();
 
             $user = User::create([
                 'school_id'  => $school->id,
@@ -232,6 +235,7 @@ class GuardianRegistrationController extends Controller
                 'phone'      => $phone,
                 'password'   => Hash::make($plainPassword),
             ]);
+            $user->forceFill(['must_change_password' => true])->save();
         }
 
         // Ensure the role is set even if a prior attempt created the user but

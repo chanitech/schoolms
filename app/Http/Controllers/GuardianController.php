@@ -14,6 +14,7 @@ use App\Models\StudentResult;
 use App\Models\Department;
 use App\Models\AcademicSession;
 use App\Services\StudentResultService;
+use App\Support\TemporaryPassword;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -72,18 +73,20 @@ class GuardianController extends Controller
             'student_ids.*'       => 'exists:students,id',
         ]);
 
-        // 1. Create user account — default password is the guardian's own
-        // phone number (matches the existing convention used by the
-        // guardian self-registration API), so it's something they already
-        // know rather than a separate secret to hand over.
+        // 1. Create user account with a random temporary password — never
+        // the phone number, which anyone can know. The guardian chooses
+        // their own password the first time they log in.
+        $temporaryPassword = TemporaryPassword::generate();
+
         $user = User::create([
             'first_name' => $request->first_name,
             'last_name'  => $request->last_name,
             'name'       => $request->first_name . ' ' . $request->last_name,
             'email'      => $request->email,
             'phone'      => $request->phone,
-            'password'   => Hash::make($request->phone),
+            'password'   => Hash::make($temporaryPassword),
         ]);
+        $user->forceFill(['must_change_password' => true])->save();
         $user->assignRole('guardian');
 
         // 2. Create guardian record
@@ -112,8 +115,7 @@ class GuardianController extends Controller
                 'name'        => $user->name,
                 'email'       => $user->email,
                 'phone'       => $user->phone,
-                'password'    => $user->phone,
-                'password_note' => 'their phone number',
+                'password'    => $temporaryPassword,
                 'school_code' => app()->bound('currentSchool') ? app('currentSchool')->slug : null,
             ]);
     }

@@ -19,6 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('web', \App\Http\Middleware\ResolveTenant::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\RestrictGuardianMenu::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\InjectMenuBadges::class);
+        // Temporary / phone-number passwords must be replaced before the
+        // account can be used. In the web group so no route can miss it.
+        $middleware->appendToGroup('web', \App\Http\Middleware\RequirePasswordChange::class);
         // Anonymous daily visit signal for the CHANITECH admin analytics (inactive until configured in .env).
         $middleware->appendToGroup('web', \App\Http\Middleware\ReportVisitToChanitech::class);
         $middleware->appendToPriorityList(

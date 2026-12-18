@@ -125,6 +125,16 @@ Route::prefix('guardian')->name('guardian.')->group(function () {
     Route::post('/logout', [GuardianLoginController::class, 'logout'])->name('logout');
 });
 
+// ==================== FIRST-LOGIN PASSWORD SETUP ====================
+// Accounts with a temporary password (or their phone number as password)
+// are sent here by RequirePasswordChange until they choose their own.
+Route::middleware('auth')->group(function () {
+    Route::get('/set-password', [\App\Http\Controllers\Auth\PasswordSetupController::class, 'show'])->name('password.setup');
+    Route::post('/set-password', [\App\Http\Controllers\Auth\PasswordSetupController::class, 'store'])
+        ->name('password.setup.store')
+        ->middleware('throttle:10,1');
+});
+
 // Authenticated routes
 Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
 

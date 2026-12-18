@@ -128,12 +128,20 @@ class GuardianRegistrationControllerTest extends TestCase
         $response->assertOk()->assertJson([
             'success' => true,
             'new_account' => true,
-            'login' => ['phone' => '0712345678', 'password' => '0712345678'],
+            'login' => ['phone' => '0712345678'],
             'student' => ['name' => 'Asha Neema Mwita', 'class' => 'Form 1'],
         ]);
 
         $user = User::withoutSchoolScope()->where('phone', '0712345678')->sole();
         $this->assertTrue($user->hasRole('guardian'));
+
+        // A random temporary password, never the phone number; the parent
+        // must replace it at first login.
+        $password = $response->json('login.password');
+        $this->assertMatchesRegularExpression('/^[A-Z2-9]{4}-[A-Z2-9]{4}$/', $password);
+        $this->assertTrue(Hash::check($password, $user->password));
+        $this->assertFalse(Hash::check('0712345678', $user->password));
+        $this->assertTrue($user->must_change_password);
 
         $guardian = Guardian::withoutSchoolScope()->where('user_id', $user->id)->sole();
         $this->assertSame($guardian->id, $this->student->fresh()->guardian_id);

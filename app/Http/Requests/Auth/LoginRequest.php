@@ -67,6 +67,12 @@ class LoginRequest extends FormRequest
 
         $this->enforceSchoolCodeMatch($user, $school);
 
+        // A phone number is not a secret: an account still using it as its
+        // password must choose a new one before it can be used.
+        if (! $user->must_change_password && $user->isPhoneNumber($password)) {
+            $user->forceFill(['must_change_password' => true])->save();
+        }
+
         $this->resolvedSchool = $school;
         Auth::login($user, $this->boolean('remember'));
 

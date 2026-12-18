@@ -23,9 +23,7 @@
         <div class="card-body">
             <p class="text-muted mb-2">
                 Share these with <strong>{{ $creds['name'] }}</strong> now — this won't be shown again.
-                @if(!empty($creds['password_note']))
-                    Their default password is <strong>{{ $creds['password_note'] }}</strong>; they should change it after logging in.
-                @endif
+                The password is temporary: they will be asked to choose their own the first time they log in.
             </p>
             <div class="table-responsive">
                 <table class="table table-bordered table-sm mb-0" style="max-width:420px">

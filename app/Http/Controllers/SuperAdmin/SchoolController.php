@@ -231,9 +231,14 @@ class SchoolController extends Controller
         // Safety: user must actually belong to this school
         abort_if((int) $targetUser->school_id !== (int) $school->id, 403);
 
-        $targetUser->update(['password' => Hash::make($request->password)]);
+        // The person sets their own password at their next login.
+        $targetUser->forceFill([
+            'password'             => Hash::make($request->password),
+            'must_change_password' => true,
+            'remember_token'       => Str::random(60),
+        ])->save();
 
-        return back()->with('success', "Password reset for {$targetUser->email}.");
+        return back()->with('success', "Password reset for {$targetUser->email}. They will be asked to choose their own password when they log in.");
     }
 
     // Work inside any school with full access. Logged because it crosses schools.
