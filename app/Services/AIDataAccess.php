@@ -107,7 +107,7 @@ class AIDataAccess
 
     /** Never shown to the AI, whoever asks. */
     private const HIDDEN = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes',
-        'api_key', 'biometric_api_key', 'secret', 'token', 'signature', 'school_id', 'deleted_at'];
+        'api_key', 'biometric_api_key', 'public_api_key', 'secret', 'token', 'signature', 'school_id', 'deleted_at'];
 
     /** Shown only to finance roles and the head of school. */
     private const PAY_COLUMNS = ['basic_salary', 'salary', 'old_salary', 'new_salary'];

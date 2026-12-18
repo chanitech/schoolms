@@ -34,6 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'super_admin'        => \App\Http\Middleware\EnsureSuperAdmin::class,
             'staff.only'         => \App\Http\Middleware\EnsureStaffMember::class,
             'api.key'            => \App\Http\Middleware\EnsureApiKey::class,
+            'api.school-key'     => \App\Http\Middleware\EnsureSchoolApiKey::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

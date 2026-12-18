@@ -12,6 +12,7 @@ class School extends Model
         'address', 'motto', 'website',
         'subscription_status', 'subscription_expires_at', 'plan',
         'biometric_api_key',
+        'public_api_key',
         'sms_settings',
     ];
 
@@ -39,9 +40,12 @@ class School extends Model
 
     public static function resolveBySlug(string $slug): self
     {
-        $slug = self::LEGACY_SLUG_ALIASES[$slug] ?? $slug;
+        return static::where('slug', self::canonicalSlug($slug))->firstOrFail();
+    }
 
-        return static::where('slug', $slug)->firstOrFail();
+    public static function canonicalSlug(string $slug): string
+    {
+        return self::LEGACY_SLUG_ALIASES[$slug] ?? $slug;
     }
 
     // Generates a fresh per-school secret for the fingerprint-relay
@@ -53,6 +57,19 @@ class School extends Model
         $key = Str::random(64);
 
         $this->update(['biometric_api_key' => $key]);
+
+        return $key;
+    }
+
+    // Generates a fresh key for this school's own website to call the public
+    // API (students-by-class, guardian-registration) — see EnsureSchoolApiKey.
+    // Plaintext for the same reason as the biometric key: an admin must be
+    // able to copy it into the website's .env.
+    public function regeneratePublicApiKey(): string
+    {
+        $key = Str::random(64);
+
+        $this->update(['public_api_key' => $key]);
 
         return $key;
     }
