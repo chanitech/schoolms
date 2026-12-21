@@ -125,13 +125,6 @@ input.is-invalid { border-color: #ef4444; }
         </div>
         @endif
 
-        @if($errors->any())
-        <div class="error-msg">
-            <span><i class="fas fa-exclamation-triangle"></i></span>
-            <span>{{ $errors->first() }}</span>
-        </div>
-        @endif
-
         @if(session('error'))
         <div class="error-msg" style="background:#fff8e1;border-color:#f6c23e;color:#856404">
             <span>&#8987;</span>
