@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Guardian;
 use App\Models\School;
 use App\Models\User;
 use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Models\Role;
 
 class GuardianLoginController extends Controller
 {
@@ -78,6 +81,13 @@ class GuardianLoginController extends Controller
             return false;
         });
 
+        // A parent the school already has as a guardian (from the fees sheet or
+        // added by staff) but who has no account yet signs in with their number
+        // as password: the account is made now and they choose a password next.
+        if (! $user && $typedThePhone && $candidates->isEmpty()) {
+            $user = $this->firstLogin($school, $key);
+        }
+
         if (! $user) {
             throw ValidationException::withMessages([
                 'phone' => 'The phone number or password is incorrect.',
@@ -104,6 +114,66 @@ class GuardianLoginController extends Controller
         }
 
         return redirect()->route('guardian.dashboard');
+    }
+
+    /**
+     * The parent account of the school's guardian with this number (last nine
+     * digits) that has none yet: the guardian with the most students, then the
+     * oldest. Password and phone are the number in its normal form, 0713….
+     */
+    private function firstLogin(School $school, string $key): ?User
+    {
+        $guardian = Guardian::withoutGlobalScope('school')
+            ->where('school_id', $school->id)
+            ->whereNull('user_id')
+            ->where('phone', 'like', '%'.substr($key, -3))
+            ->withCount(['students' => fn ($q) => $q->withoutGlobalScope('school')])
+            ->get()
+            ->filter(fn (Guardian $g) => PhoneNumber::key($g->phone) === $key)
+            ->sortBy([['students_count', 'desc'], ['id', 'asc']])
+            ->first();
+
+        if (! $guardian) {
+            return null;
+        }
+
+        $phone = '0'.$key;
+
+        return DB::transaction(function () use ($school, $guardian, $phone) {
+            $user = User::create([
+                'school_id'  => $school->id,
+                'first_name' => $guardian->first_name,
+                'last_name'  => $guardian->last_name,
+                'name'       => trim("{$guardian->first_name} {$guardian->last_name}"),
+                'email'      => $this->freeEmail($guardian->email, $phone, $school),
+                'phone'      => $phone,
+                'password'   => Hash::make($phone),
+            ]);
+
+            Role::firstOrCreate(['name' => 'guardian', 'guard_name' => 'web']);
+            $user->assignRole('guardian');
+
+            $guardian->user_id = $user->id;
+            $guardian->save();
+
+            return $user;
+        });
+    }
+
+    /** The guardian's own email when no account has it, else guardian.0713…@parents.<school>.local. */
+    private function freeEmail(?string $email, string $phone, School $school): string
+    {
+        if ($email && ! User::withoutSchoolScope()->where('email', $email)->exists()) {
+            return $email;
+        }
+
+        $base = "guardian.{$phone}";
+        $candidate = "{$base}@parents.{$school->slug}.local";
+        for ($n = 2; User::withoutSchoolScope()->where('email', $candidate)->exists(); $n++) {
+            $candidate = "{$base}.{$n}@parents.{$school->slug}.local";
+        }
+
+        return $candidate;
     }
 
     public function logout(Request $request)

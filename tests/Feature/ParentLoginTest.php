@@ -165,4 +165,86 @@ class ParentLoginTest extends TestCase
         $this->assertSame('0754123456', $user->phone);
         $this->assertTrue(Hash::check('0754123456', $user->password));
     }
+
+    /** A guardian from the fees sheet: linked to the student, no parent account. */
+    private function sheetGuardian(string $phone): Guardian
+    {
+        $guardian = Guardian::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'first_name' => 'Mzazi', 'last_name' => 'wa Bertha Maijo',
+            'relation_to_student' => 'Parent/Guardian', 'phone' => $phone,
+        ]);
+        $this->student->forceFill(['guardian_id' => $guardian->id])->saveQuietly();
+
+        return $guardian;
+    }
+
+    public function test_a_guardian_without_an_account_signs_in_with_the_number_and_gets_one(): void
+    {
+        $guardian = $this->sheetGuardian('0787716301');
+
+        $this->login('+255 787 716 301', '0787716301')->assertRedirect(route('guardian.password.edit'));
+
+        $user = User::withoutGlobalScopes()->where('phone', '0787716301')->sole();
+        $this->assertTrue($user->hasRole('guardian'));
+        $this->assertSame($this->school->id, $user->school_id);
+        $this->assertSame('Mzazi wa Bertha Maijo', $user->name);
+        $this->assertSame('guardian.0787716301@parents.kitungwa.local', $user->email);
+        $this->assertTrue(Hash::check('0787716301', $user->password));
+        $this->assertSame($user->id, $guardian->fresh()->user_id);
+        $this->assertAuthenticatedAs($user);
+        $this->assertTrue(session(GuardianLoginController::MUST_CHANGE_PASSWORD));
+
+        // They choose a password and see their child.
+        $this->put(route('guardian.password.update'), ['password' => 'maijo-2027', 'password_confirmation' => 'maijo-2027'])
+            ->assertRedirect(route('guardian.dashboard'));
+        $this->get(route('guardian.dashboard'))->assertOk()->assertSee($this->student->first_name);
+
+        // With their number as password again (say after a reset): the same account, no second one.
+        auth()->logout();
+        $user->forceFill(['password' => Hash::make('0787716301')])->save();
+        $this->login('0787716301', '0787716301')->assertRedirect(route('guardian.password.edit'));
+        $this->assertSame(1, User::withoutGlobalScopes()->where('phone', '0787716301')->count());
+    }
+
+    public function test_no_account_is_made_with_a_wrong_password_or_an_unknown_number(): void
+    {
+        $this->sheetGuardian('0787716301');
+
+        $this->login('0787716301', 'secret123')->assertSessionHasErrors(['phone' => 'The phone number or password is incorrect.']);
+        $this->login('0711111111', '0711111111')->assertSessionHasErrors(['phone' => 'The phone number or password is incorrect.']);
+        $this->login('0787716301', '0787716301', 'other-school')->assertSessionHasErrors('school_code');
+
+        $this->assertSame(0, User::withoutGlobalScopes()->count());
+        $this->assertGuest();
+    }
+
+    public function test_a_parent_who_has_an_account_keeps_it(): void
+    {
+        $this->parent('0787716301', 'my-own-password');
+
+        $this->login('0787716301', '0787716301')->assertSessionHasErrors(['phone' => 'The phone number or password is incorrect.']);
+
+        $this->assertSame(1, User::withoutGlobalScopes()->count());
+        $this->assertGuest();
+    }
+
+    public function test_the_guardian_email_is_used_when_free(): void
+    {
+        $guardian = $this->sheetGuardian('0787716301');
+        $guardian->forceFill(['email' => 'maijo@example.com'])->saveQuietly();
+
+        $this->login('0787716301', '0787716301');
+
+        $this->assertSame('maijo@example.com', User::withoutGlobalScopes()->sole()->email);
+    }
+
+    public function test_the_login_page_shows_one_error(): void
+    {
+        $this->sheetGuardian('0787716301');
+
+        $this->from(route('guardian.login'))->login('0787716301', 'wrong-password')->assertRedirect(route('guardian.login'));
+        $html = $this->get(route('guardian.login'))->getContent();
+
+        $this->assertSame(1, substr_count($html, 'The phone number or password is incorrect.'));
+    }
 }

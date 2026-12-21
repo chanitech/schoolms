@@ -38,7 +38,7 @@
                         </form>
                     @endcan
                 @else
-                    <p class="mb-0 text-muted"><i class="fas fa-user-lock"></i> No parent login yet. The parent registers on the school website with this phone number.</p>
+                    <p class="mb-0 text-muted"><i class="fas fa-user-lock"></i> No parent login yet. The parent signs in at the parent portal with this phone number as both phone and password, then chooses their own password.</p>
                 @endif
             </div>
         </div>
