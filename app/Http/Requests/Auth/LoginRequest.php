@@ -2,10 +2,9 @@
 
 namespace App\Http\Requests\Auth;
 
-use App\Models\Guardian;
 use App\Models\School;
-use App\Models\Staff;
 use App\Models\User;
+use App\Services\PhoneLogin;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -19,6 +18,10 @@ class LoginRequest extends FormRequest
     // Set by authenticate() so the controller can read which school was
     // resolved from the entered code without a second lookup.
     public ?School $resolvedSchool = null;
+
+    // Set by authenticate(): signed in with the phone number as password (a
+    // parent's first password), so a parent chooses their own next.
+    public bool $firstPassword = false;
 
     public function authorize(): bool
     {
@@ -50,18 +53,25 @@ class LoginRequest extends FormRequest
 
         $credential = trim($this->input('email'));
         $password   = $this->input('password');
-        $isPhone    = ! str_contains($credential, '@');
 
-        $user = $isPhone
-            ? $this->findUserByPhone($credential)
+        if (str_contains($credential, '@')) {
             // Bypass BelongsToSchool scope — we look up by email globally,
             // then enforce the school-code match below.
-            : User::withoutSchoolScope()->where('email', $credential)->first();
+            $user = User::withoutSchoolScope()->where('email', $credential)->first();
+            if ($user && ! Hash::check($password, $user->password)) {
+                $user = null;
+            }
+        } else {
+            // A phone number, written any way: staff and parents of this school.
+            $result = PhoneLogin::attempt($school, $credential, $password);
+            $user = $result['user'] ?? null;
+            $this->firstPassword = (bool) ($result['first_password'] ?? false);
+        }
 
-        if (! $user || ! Hash::check($password, $user->password)) {
+        if (! $user) {
             RateLimiter::hit($this->throttleKey());
             throw ValidationException::withMessages([
-                'email' => trans('auth.failed'),
+                'email' => 'The email or phone number, or the password, is incorrect.',
             ]);
         }
 
@@ -112,21 +122,5 @@ class LoginRequest extends FormRequest
     public function throttleKey(): string
     {
         return Str::transliterate(Str::lower($this->input('email', '')) . '|' . $this->ip());
-    }
-
-    private function findUserByPhone(string $raw): ?User
-    {
-        $phone = preg_replace('/[\s\-\(\)]+/', '', $raw);
-
-        $user = User::withoutSchoolScope()->where('phone', $phone)->first();
-        if ($user) return $user;
-
-        $staff = Staff::withoutSchoolScope()->where('phone', $phone)->whereNotNull('user_id')->first();
-        if ($staff) return User::withoutSchoolScope()->find($staff->user_id);
-
-        $guardian = Guardian::withoutSchoolScope()->where('phone', $phone)->whereNotNull('user_id')->first();
-        if ($guardian) return User::withoutSchoolScope()->find($guardian->user_id);
-
-        return null;
     }
 }

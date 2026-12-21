@@ -242,8 +242,10 @@ class ParentLoginTest extends TestCase
     {
         $this->sheetGuardian('0787716301');
 
+        // The old parent form's post lands on the shared page with its message, once.
         $this->from(route('guardian.login'))->login('0787716301', 'wrong-password')->assertRedirect(route('guardian.login'));
-        $html = $this->get(route('guardian.login'))->getContent();
+        $this->get(route('guardian.login'))->assertRedirect(route('login'));
+        $html = $this->get(route('login'))->getContent();
 
         $this->assertSame(1, substr_count($html, 'The phone number or password is incorrect.'));
     }

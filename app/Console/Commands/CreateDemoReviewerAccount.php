@@ -161,7 +161,7 @@ class CreateDemoReviewerAccount extends Command
             ['Phone', $this->option('phone')],
             ['Password', $this->option('password')],
             ['Student', 'Demo Review Student (DEMO-0001)'],
-            ['Login URL', 'https://schoolms.chanitech.co.tz/guardian/login'],
+            ['Login URL', 'https://schoolms.chanitech.co.tz/login'],
         ]);
         $this->warn('Provide these in Play Console → App content → App access. Delete the demo data after review if desired.');
 
