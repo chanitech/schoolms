@@ -104,6 +104,7 @@ input.is-invalid { border-color: #ef4444; }
 .forgot-row a { font-size: .78rem; color: #94a3b8; text-decoration: none; }
 .forgot-row a:hover { color: #1b2956; text-decoration: underline; }
 
+.field-hint { font-size: 12.5px; color: #6b7280; margin: -6px 0 12px; line-height: 1.45; }
 .demo-box {
     background:#f8f9fa;
     border: 1px solid #eddcae;
@@ -141,7 +142,7 @@ input.is-invalid { border-color: #ef4444; }
     <div class="card-top">
         <img src="{{ asset('images/brand/shulepro-icon-white.png') }}" alt="ShulePRO" class="school-logo">
         <h2>Shule<span class="accent">PRO</span></h2>
-        <p>Staff &amp; Admin Portal</p>
+        <p>Staff, Parents &amp; Guardians</p>
     </div>
 
     <div class="card-body">
@@ -183,8 +184,8 @@ input.is-invalid { border-color: #ef4444; }
                         type="text"
                         id="school_code"
                         name="school_code"
-                        value="{{ old('school_code') }}"
-                        placeholder="e.g. kass"
+                        value="{{ old('school_code', request('school')) }}"
+                        placeholder="e.g. kitungwa"
                         autocomplete="off"
                         autofocus
                         class="{{ $errors->has('school_code') ? 'is-invalid' : '' }}"
@@ -193,7 +194,7 @@ input.is-invalid { border-color: #ef4444; }
             </div>
 
             <div class="form-group">
-                <label for="email">Email or Phone</label>
+                <label for="email">Email or phone number</label>
                 <div class="input-wrap">
                     <span class="icon"><i class="fas fa-user"></i></span>
                     <input
@@ -201,9 +202,8 @@ input.is-invalid { border-color: #ef4444; }
                         id="email"
                         name="email"
                         value="{{ old('email') }}"
-                        placeholder="Email address or phone number"
+                        placeholder="Staff: email or phone. Parents: phone number"
                         autocomplete="username"
-                        inputmode="email"
                         class="{{ $errors->has('email') ? 'is-invalid' : '' }}"
                     >
                 </div>
@@ -227,8 +227,10 @@ input.is-invalid { border-color: #ef4444; }
                 </div>
             </div>
 
+            <p class="field-hint">Parents, first time? Your password is your phone number; you will then choose your own. Forgot it? Ask the school office to reset it.</p>
+
             <div class="forgot-row">
-                <a href="{{ route('password.request') }}">Forgot password?</a>
+                <a href="{{ route('password.request') }}">Forgot password? (staff)</a>
             </div>
 
             <div class="remember-row">
@@ -241,10 +243,6 @@ input.is-invalid { border-color: #ef4444; }
             </button>
         </form>
 
-        <hr class="divider">
-        <div class="staff-link">
-            Parent / Guardian? <a href="{{ route('guardian.login') }}">Login here &rarr;</a>
-        </div>
     </div>
 </div>
 

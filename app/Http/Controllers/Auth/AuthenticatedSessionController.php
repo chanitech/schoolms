@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\GuardianLoginController;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\School;
 use Database\Seeders\DemoSchoolSeeder;
@@ -56,7 +57,7 @@ class AuthenticatedSessionController extends Controller
         }
 
         if ($user->hasRole('guardian')) {
-            return redirect()->intended(route('guardian.dashboard', absolute: false));
+            return GuardianLoginController::afterLogin($request, $request->firstPassword);
         }
 
         return redirect()->intended(route('dashboard', absolute: false));
@@ -67,10 +68,6 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
-        /** @var \App\Models\User|null $currentUser */
-        $currentUser = Auth::user();
-        $isGuardian = $currentUser?->hasRole('guardian');
-
         Auth::guard('web')->logout();
 
         $request->session()->forget('tenant_school_id');
@@ -78,8 +75,7 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerateToken();
 
-        return $isGuardian
-            ? redirect()->route('guardian.login')
-            : redirect()->route('login');
+        // Staff and parents share the one sign-in page.
+        return redirect()->route('login');
     }
 }
