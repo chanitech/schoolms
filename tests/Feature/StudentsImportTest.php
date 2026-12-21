@@ -89,6 +89,24 @@ class StudentsImportTest extends TestCase
         return Student::withoutGlobalScope('school')->where('school_id', $this->school->id)->where('admission_no', $admissionNo)->first();
     }
 
+    public function test_the_message_points_to_bills_made_before_the_students_joined(): void
+    {
+        $y2027 = AcademicSession::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'name' => '2027', 'is_current' => false, 'start_date' => '2027-01-01', 'end_date' => '2027-12-31',
+        ]);
+        \App\Models\Bill::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'title' => 'School Fees Term 1', 'amount' => 1380000,
+            'class_id' => $this->form2->id, 'academic_session_id' => $y2027->id,
+        ]);
+
+        $this->import($this->sheet([
+            ['0739', 'BERNADETHA', 'K', 'ITUNDRA', 'female', '2011-03-04', 'Form 2', null, '0767697804', null, '2027'],
+        ]))->assertSessionHas('success', 'Imported 1 students. Guardians: 0 linked to an existing guardian with the same number, 1 new.'
+            .' Their class already has 1 bill(s) made before they joined (School Fees Term 1, Form 2 2027). Open Finance → Class Bills and press "Give to new students" on each.');
+
+        $this->assertSame($y2027->id, $this->student('0739')->academic_session_id);
+    }
+
     public function test_students_are_saved_with_the_class_name_and_a_new_guardian_from_the_phone(): void
     {
         $this->import($this->sheet([

@@ -17,7 +17,7 @@ class BillController extends Controller
     public function __construct()
     {
         $this->middleware('permission:view bills')->only('index', 'show');
-        $this->middleware('permission:create bills')->only(['create', 'store']);
+        $this->middleware('permission:create bills')->only(['create', 'store', 'addStudents']);
         $this->middleware('permission:edit bills')->only(['edit', 'update']);
         $this->middleware('permission:delete bills')->only('destroy');
     }
@@ -41,8 +41,9 @@ class BillController extends Controller
         }
 
         $bills = $query->latest()->paginate(20)->withQueryString();
+        $late = $bills->getCollection()->mapWithKeys(fn (Bill $bill) => [$bill->id => $bill->lateStudents()->count()]);
 
-        return view('finance.bills.index', compact('bills', 'classes', 'sessions'));
+        return view('finance.bills.index', compact('bills', 'classes', 'sessions', 'late'));
     }
 
     /**
@@ -101,44 +102,73 @@ class BillController extends Controller
             'academic_session_id' => $validated['academic_session_id'],
         ]);
 
-        // Prepare student bills for batch insert. insert() is a raw bulk
-        // query — it doesn't fire Eloquent's `creating` event, so
-        // BelongsToSchool's auto-fill never runs; school_id must be set
-        // explicitly here or every row is created invisible to every
-        // tenant-scoped query (e.g. the Record Payment student-bill lookup).
-        $studentBills = $students->map(function ($student) use ($bill) {
-            return [
-                'school_id'    => $bill->school_id,
-                'bill_id'      => $bill->id,
-                'student_id'   => $student->id,
-                'total_amount' => $bill->amount,
-                'amount_paid'  => 0.00,
-                'balance'      => $bill->amount,
-                'status'       => 'unpaid',
-                'due_date'     => $bill->due_date,
-                'created_at'   => now(),
-                'updated_at'   => now(),
-            ];
-        })->toArray();
-
-        // Insert all at once
-        StudentBill::insert($studentBills);
-
-        // A student with credit (paid in advance, or a credit brought forward
-        // from last year) has it used for this bill straight away.
-        $withCredit = StudentBill::whereIn('student_id', $students->pluck('id'))->where('balance', '<', 0)
-            ->distinct()->pluck('student_id');
-        $creditUsed = 0.0;
-        foreach ($students->whereIn('id', $withCredit) as $student) {
-            $creditUsed += FeeAccount::useCredit($student);
-        }
+        [$creditStudents, $creditUsed] = $this->assign($bill, $students);
 
         $message = 'Bill for '.($bill->academicSession->name ?? 'the year').' created and assigned to '.$students->count().' students.';
         if ($creditUsed > 0) {
-            $message .= ' '.$withCredit->count().' of them had credit: TZS '.number_format($creditUsed).' of it now pays this bill.';
+            $message .= ' '.$creditStudents.' of them had credit: TZS '.number_format($creditUsed).' of it now pays this bill.';
         }
 
         return redirect()->route('finance.bills.index')->with('success', $message);
+    }
+
+    /**
+     * Gives the bill to these students, then uses any credit they have (paid
+     * in advance, or a credit brought forward from last year) to pay it.
+     *
+     * @return array{0: int, 1: float} students whose credit was used, and how much
+     */
+    private function assign(Bill $bill, $students): array
+    {
+        // insert() is a raw bulk query: it doesn't fire Eloquent's `creating`
+        // event, so BelongsToSchool's auto-fill never runs; school_id must be
+        // set here or the rows are invisible to every tenant-scoped query.
+        StudentBill::insert($students->map(fn ($student) => [
+            'school_id'    => $bill->school_id,
+            'bill_id'      => $bill->id,
+            'student_id'   => $student->id,
+            'total_amount' => $bill->amount,
+            'amount_paid'  => 0.00,
+            'balance'      => $bill->amount,
+            'status'       => 'unpaid',
+            'due_date'     => $bill->due_date,
+            'created_at'   => now(),
+            'updated_at'   => now(),
+        ])->all());
+
+        $withCredit = StudentBill::whereIn('student_id', $students->pluck('id'))->where('balance', '<', 0)
+            ->distinct()->pluck('student_id');
+        $creditUsed = 0.0;
+        $creditStudents = 0;
+        foreach ($students->whereIn('id', $withCredit) as $student) {
+            $used = FeeAccount::useCredit($student);
+            if ($used > 0) {
+                $creditUsed += $used;
+                $creditStudents++;
+            }
+        }
+
+        return [$creditStudents, $creditUsed];
+    }
+
+    /**
+     * Give the bill to the students who joined its class after it was made.
+     */
+    public function addStudents(Bill $bill)
+    {
+        $students = $bill->lateStudents();
+        if ($students->isEmpty()) {
+            return redirect()->route('finance.bills.show', $bill)->with('success', 'Every student of the class already has this bill.');
+        }
+
+        [$creditStudents, $creditUsed] = DB::transaction(fn () => $this->assign($bill, $students));
+
+        $message = 'Bill given to '.$students->count().' more students: '.$students->pluck('admission_no')->implode(', ').'.';
+        if ($creditUsed > 0) {
+            $message .= ' '.$creditStudents.' of them had credit: TZS '.number_format($creditUsed).' of it now pays this bill.';
+        }
+
+        return redirect()->route('finance.bills.show', $bill)->with('success', $message);
     }
 
     /**
@@ -147,8 +177,9 @@ class BillController extends Controller
     public function show(Bill $bill)
     {
         $bill->load(['schoolClass', 'academicSession', 'studentBills.student' => fn ($q) => $q->withTrashed()]);
+        $late = $bill->lateStudents();
 
-        return view('finance.bills.show', compact('bill'));
+        return view('finance.bills.show', compact('bill', 'late'));
     }
 
     /**

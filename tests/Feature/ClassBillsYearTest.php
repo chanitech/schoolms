@@ -187,4 +187,48 @@ class ClassBillsYearTest extends TestCase
         $this->assertSame('2027', $bills->firstWhere('title', 'School Fees Term 1')['academic_year']);
         $this->assertNull($bills->firstWhere('carried_from_year', 2026)['academic_year']);
     }
+
+    public function test_students_who_join_later_are_given_this_years_bill_and_their_credit_pays_it(): void
+    {
+        $first = $this->student('0001', $this->form2, $this->y2027);
+        $this->post(route('finance.bills.store'), $this->billData($this->form2));
+        $bill = Bill::sole();
+
+        // Two students join Form 2 after the bill was made; one has a credit from 2026.
+        $late = $this->student('0739', $this->form2, $this->y2027);
+        $withCredit = $this->student('0744', $this->form2, $this->y2027);
+        FeeAccount::setBroughtForward($withCredit, 2026, -102000);
+        $this->student('0800', $this->form2, $this->y2027, 'graduated');
+
+        $this->get(route('finance.bills.index'))->assertSee('2 new not billed');
+        $this->get(route('finance.bills.show', $bill))->assertOk()
+            ->assertSee('2 students of Form 2 joined after this bill was made')
+            ->assertSee('Give to new students');
+
+        $this->post(route('finance.bills.add-students', $bill))
+            ->assertRedirect(route('finance.bills.show', $bill))
+            ->assertSessionHas('success', 'Bill given to 2 more students: 0739, 0744. 1 of them had credit: TZS 102,000 of it now pays this bill.');
+
+        $rows = StudentBill::where('bill_id', $bill->id)->get()->keyBy('student_id');
+        $this->assertEqualsCanonicalizing([$first->id, $late->id, $withCredit->id], $rows->keys()->all());
+        $this->assertEquals(1278000, (float) $rows[$withCredit->id]->balance);
+        $this->assertSame(1278000.0, FeeAccount::summary($withCredit->fresh())['totals']['balance']);
+
+        // Nobody is billed twice.
+        $this->post(route('finance.bills.add-students', $bill))->assertSessionHas('success', 'Every student of the class already has this bill.');
+        $this->assertSame(3, StudentBill::where('bill_id', $bill->id)->count());
+        $this->get(route('finance.bills.show', $bill))->assertDontSee('Give to new students');
+    }
+
+    public function test_last_years_bill_is_not_given_to_the_class_new_students(): void
+    {
+        $old = Bill::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'title' => 'School Fees Term 1', 'amount' => 1000, 'class_id' => $this->form2->id, 'academic_session_id' => $this->y2026->id]);
+        $this->y2026->forceFill(['is_current' => false])->save();
+        $this->y2027->forceFill(['is_current' => true])->save();
+        $this->student('0001', $this->form2, $this->y2027);
+
+        $this->assertTrue($old->lateStudents()->isEmpty());
+        $this->post(route('finance.bills.add-students', $old))->assertSessionHas('success', 'Every student of the class already has this bill.');
+        $this->assertSame(0, StudentBill::count());
+    }
 }

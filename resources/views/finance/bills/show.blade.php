@@ -9,6 +9,10 @@
 @section('content')
 <div class="card">
     <div class="card-body">
+        @if(session('success'))
+            <div class="alert alert-success">{{ session('success') }}</div>
+        @endif
+
         <h4>{{ $bill->title }}</h4>
         <p><strong>Description:</strong> {{ $bill->description }}</p>
         <p><strong>Academic year:</strong> {{ $bill->academicSession?->name ?? 'Not set' }}</p>
@@ -16,6 +20,21 @@
         <p><strong>Amount:</strong> {{ number_format($bill->amount, 2) }}</p>
         <p><strong>Students:</strong> {{ $bill->studentBills->count() }}</p>
         <p><strong>Due Date:</strong> {{ $bill->due_date?->format('Y-m-d') ?? '-' }}</p>
+
+        @if($late->isNotEmpty())
+            <div class="alert alert-warning">
+                <strong>{{ $late->count() }} students of {{ $bill->schoolClass?->name }} joined after this bill was made and don't have it:</strong>
+                {{ $late->map(fn ($s) => $s->admission_no.' '.$s->full_name)->implode(', ') }}.
+                @can('create bills')
+                    <form action="{{ route('finance.bills.add-students', $bill) }}" method="POST" class="mt-2"
+                          onsubmit="return confirm(@js('Give this bill to these '.$late->count().' students?'))">
+                        @csrf
+                        <button class="btn btn-sm btn-primary">Give to new students</button>
+                        <small class="text-muted ms-2">Any credit they have pays it at once.</small>
+                    </form>
+                @endcan
+            </div>
+        @endif
 
         <h5>Assigned Students</h5>
         <table class="table table-bordered">

@@ -239,6 +239,15 @@ class StudentController extends Controller
                 $summary .= " Guardians: {$guardians['linked']} linked to an existing guardian with the same number, {$guardians['created']} new.";
             }
 
+            // Bills made before these students joined their class don't reach them by themselves.
+            $lateBills = \App\Models\Bill::with(['schoolClass', 'academicSession'])->whereIn('class_id', $import->classIds())->get()
+                ->filter(fn ($bill) => $bill->lateStudents()->isNotEmpty());
+            if ($lateBills->isNotEmpty()) {
+                $summary .= ' Their class already has '.$lateBills->count().' bill(s) made before they joined ('
+                    .$lateBills->map(fn ($b) => $b->title.', '.($b->schoolClass->name ?? '').' '.($b->academicSession->name ?? ''))->implode('; ')
+                    .'). Open Finance → Class Bills and press "Give to new students" on each.';
+            }
+
             if ($successCount == 0 && count($errors) > 0) {
                 return back()->with('error', 'Import failed. ' . implode('. ', array_slice($errors, 0, 10)));
             } elseif (count($errors) > 0) {
