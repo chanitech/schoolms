@@ -7,6 +7,12 @@
 @stop
 
 @section('content')
+@if(session('success'))
+    <div class="alert alert-success">{{ session('success') }}</div>
+@endif
+@if(session('error'))
+    <div class="alert alert-warning">{{ session('error') }}</div>
+@endif
 <div class="row">
     <!-- Guardian Profile -->
     <div class="col-md-4">
@@ -21,6 +27,19 @@
                 <p><i class="fas fa-map-marker-alt"></i> {{ $guardian->address ?? '-' }}</p>
                 <p><i class="fas fa-briefcase"></i> {{ $guardian->occupation ?? '-' }}</p>
                 <p><i class="fas fa-id-card"></i> {{ $guardian->national_id ?? '-' }}</p>
+                <hr>
+                @if($guardian->user)
+                    <p class="mb-2"><i class="fas fa-user-lock"></i> Parent login: <strong>yes</strong> (signs in with {{ $guardian->user->phone }})</p>
+                    @can('edit guardians')
+                        <form method="POST" action="{{ route('guardians.reset-password', $guardian) }}"
+                              onsubmit="return confirm('Set this parent\'s password back to their phone number? They will choose a new one when they sign in.')">
+                            @csrf
+                            <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="fas fa-undo"></i> Reset password to phone number</button>
+                        </form>
+                    @endcan
+                @else
+                    <p class="mb-0 text-muted"><i class="fas fa-user-lock"></i> No parent login yet. The parent registers on the school website with this phone number.</p>
+                @endif
             </div>
         </div>
     </div>

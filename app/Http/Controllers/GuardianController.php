@@ -14,6 +14,7 @@ use App\Models\StudentResult;
 use App\Models\Department;
 use App\Models\AcademicSession;
 use App\Services\StudentResultService;
+use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -31,7 +32,7 @@ class GuardianController extends Controller
     {
         $this->middleware('permission:view guardians')->only(['index', 'show']);
         $this->middleware('permission:create guardians')->only(['create', 'store']);
-        $this->middleware('permission:edit guardians')->only(['edit', 'update']);
+        $this->middleware('permission:edit guardians')->only(['edit', 'update', 'resetPassword']);
         $this->middleware('permission:delete guardians')->only(['destroy']);
     }
 
@@ -57,6 +58,7 @@ class GuardianController extends Controller
     public function store(Request $request)
     {
         $schoolId = app()->bound('currentSchool') ? app('currentSchool')->id : null;
+        $this->normalPhone($request);
 
         $request->validate([
             'first_name'          => 'required|string|max:100',
@@ -144,6 +146,7 @@ class GuardianController extends Controller
     public function update(Request $request, Guardian $guardian)
     {
         $schoolId = app()->bound('currentSchool') ? app('currentSchool')->id : null;
+        $this->normalPhone($request, $guardian);
 
         $request->validate([
             'first_name'          => 'required|string|max:100',
@@ -184,6 +187,42 @@ class GuardianController extends Controller
         }
 
         return redirect()->route('guardians.index')->with('success', 'Guardian updated successfully.');
+    }
+
+    /**
+     * Staff set a parent's password back to their phone number, for a parent
+     * who forgot it (there is no email reset for parents). The parent then
+     * chooses a new one when they sign in.
+     */
+    public function resetPassword(Guardian $guardian)
+    {
+        $user = $guardian->user;
+        if (! $user) {
+            return back()->with('error', 'This guardian has no parent login yet. The parent registers on the school website with this phone number.');
+        }
+
+        $phone = PhoneNumber::local($guardian->phone) ?? $guardian->phone;
+        $user->forceFill(['phone' => $phone, 'password' => Hash::make($phone)])->save();
+
+        return back()->with('success', "The password is now the phone number {$phone}. The parent signs in with it and then chooses a new password.");
+    }
+
+    /** Phone numbers are saved in the school's normal form, 0713000000. */
+    private function normalPhone(Request $request, ?Guardian $guardian = null): void
+    {
+        if (! $request->filled('phone')) {
+            return;
+        }
+        $phone = PhoneNumber::local($request->input('phone')) ?? trim($request->input('phone'));
+
+        // An older duplicate whose number another guardian already has in the
+        // normal form keeps its own way of writing it, so it can still be renamed.
+        if ($guardian && PhoneNumber::key($phone) === PhoneNumber::key($guardian->phone)
+            && Guardian::query()->whereKeyNot($guardian->id)->where('phone', $phone)->exists()) {
+            $phone = $guardian->phone;
+        }
+
+        $request->merge(['phone' => $phone]);
     }
 
     /**

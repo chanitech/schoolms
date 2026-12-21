@@ -8,6 +8,7 @@ use App\Models\School;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\GuardianLinker;
+use App\Support\PhoneNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -28,7 +29,8 @@ class GuardianRegistrationController extends Controller
             'childAdmissionNo' => 'required|string|max:50',
         ]);
 
-        $phone = preg_replace('/[\s\-\(\)]+/', '', $validated['phone']);
+        // Saved in the school's normal form, 0713000000; that is also the first password.
+        $phone = PhoneNumber::local($validated['phone']) ?? preg_replace('/[\s\-\(\)]+/', '', $validated['phone']);
 
         $student = Student::withoutSchoolScope()
             ->where('school_id', $school->id)
@@ -44,10 +46,12 @@ class GuardianRegistrationController extends Controller
 
         [$firstName, $lastName] = $this->splitName($validated['parentName']);
 
+        // An account with this number written another way (+255…, spaces) is the same parent.
         $user = User::withoutSchoolScope()
             ->where('school_id', $school->id)
-            ->where('phone', $phone)
-            ->first();
+            ->where('phone', 'like', '%'.substr((string) PhoneNumber::key($phone), -3))
+            ->get()
+            ->first(fn (User $u) => PhoneNumber::key($u->phone) !== null && PhoneNumber::key($u->phone) === PhoneNumber::key($phone));
 
         $plainPassword = null;
         $createdNewAccount = false;

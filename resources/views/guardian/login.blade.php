@@ -168,7 +168,7 @@ input.is-invalid { border-color: #ef4444; }
                         id="phone"
                         name="phone"
                         value="{{ old('phone') }}"
-                        placeholder="e.g. 0712 345 678"
+                        placeholder="e.g. 0713 000 000"
                         autocomplete="tel"
                         class="{{ $errors->has('phone') ? 'is-invalid' : '' }}"
                         inputmode="tel"
@@ -193,6 +193,7 @@ input.is-invalid { border-color: #ef4444; }
                         <span id="toggleIcon"><i class="fas fa-eye"></i></span>
                     </button>
                 </div>
+                <p class="hint">First time? Your password is your phone number. You will then choose your own.</p>
             </div>
 
             <div class="remember-row">
