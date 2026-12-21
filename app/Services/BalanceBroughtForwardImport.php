@@ -161,6 +161,8 @@ class BalanceBroughtForwardImport
                 $student->saveQuietly();
 
                 FeeAccount::setBroughtForward($student, $year, $balance);
+                // A credit pays the bills already made (for example next year's).
+                FeeAccount::useCredit($student);
             }
 
             $report['guardians'] = $guardians->report();

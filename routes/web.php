@@ -365,10 +365,9 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
     });
 
     // ==================== PROMOTION ====================
-    Route::get('/promotion/students', [PromotionController::class, 'studentsJson']);
     Route::get('/promotion', [PromotionController::class, 'index'])->name('promotion.index');
-    Route::post('/promotion/class', [PromotionController::class, 'promoteClass'])->name('promotion.class');
-    Route::post('/promotion/student/{id}', [PromotionController::class, 'promoteSingle'])->name('promotion.student');
+    Route::post('/promotion', [PromotionController::class, 'run'])->name('promotion.run');
+    Route::post('/promotion/undo', [PromotionController::class, 'undo'])->name('promotion.undo');
 
     // ==================== TERMINAL REPORT ====================
     Route::get('/results/terminal-report', [StudentResultController::class, 'terminalReport'])
