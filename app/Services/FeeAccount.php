@@ -36,6 +36,8 @@ class FeeAccount
             ->sortBy(fn (StudentBill $b) => [
                 $b->carried_from_year ? 0 : 1,
                 $b->due_date?->format('Y-m-d') ?? '9999-12-31',
+                // Payments go to the fees first, then the bus, then the shop.
+                FeeExtras::RANK[$b->category] ?? 0,
                 $b->id,
             ])
             ->values();
@@ -73,7 +75,10 @@ class FeeAccount
                 'carried_from_year' => $b->carried_from_year,
                 // The class bill's academic year (its session's name), so the
                 // website can tell this year's fees from older bills.
-                'academic_year' => $b->bill?->academicSession?->name,
+                'academic_year' => $b->bill?->academicSession?->name ?? (isset($b->details['year']) ? (string) $b->details['year'] : null),
+                // null for fees; 'bus' or 'shop' with the route or the items.
+                'category' => $b->category,
+                'details' => $b->category ? $b->details : null,
                 'total' => (float) $b->total_amount,
                 'paid' => (float) $b->amount_paid,
                 'balance' => (float) $b->balance,

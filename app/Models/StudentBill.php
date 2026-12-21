@@ -23,6 +23,8 @@ class StudentBill extends Model
         'due_date',
         'notes',
         'carried_from_year', // year-end balance brought forward (see FeeAccount)
+        'category',     // null (fees), 'bus' or 'shop' (see FeeExtras)
+        'details',      // a bus or shop bill's route or items
     ];
 
     protected $casts = [
@@ -30,6 +32,7 @@ class StudentBill extends Model
         'amount_paid'  => 'decimal:2',
         'balance'      => 'decimal:2',
         'due_date'     => 'date',
+        'details'      => 'array',
     ];
 
     // Relationships
