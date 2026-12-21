@@ -86,6 +86,37 @@
                             <th>Notes</th>
                             <td>{{ $studentBill->notes ?? '-' }}</td>
                         </tr>
+                        @if($studentBill->category === 'bus' && $studentBill->details)
+                            <tr>
+                                <th>School bus</th>
+                                <td>
+                                    {{ $studentBill->details['route_name'] ?? '' }}, {{ $studentBill->details['plan_label'] ?? '' }}
+                                    ({{ $studentBill->details['trips'] ?? '?' }} trips)
+                                    @if(! empty($studentBill->details['pickup']))<br><small class="text-muted">Pick-up: {{ $studentBill->details['pickup'] }}</small>@endif
+                                    <br><small class="text-muted">Chosen by the parent on the school website.</small>
+                                </td>
+                            </tr>
+                        @elseif($studentBill->category === 'shop' && $studentBill->details)
+                            <tr>
+                                <th>School shop items</th>
+                                <td class="p-0">
+                                    <table class="table table-sm mb-0">
+                                        <thead><tr><th>Item</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Subtotal</th></tr></thead>
+                                        <tbody>
+                                        @foreach($studentBill->details['items'] ?? [] as $item)
+                                            <tr>
+                                                <td>{{ $item['name'] }}</td>
+                                                <td class="text-right">{{ $item['quantity'] }}</td>
+                                                <td class="text-right">{{ number_format($item['price']) }}</td>
+                                                <td class="text-right">{{ number_format($item['subtotal']) }}</td>
+                                            </tr>
+                                        @endforeach
+                                        </tbody>
+                                    </table>
+                                    <small class="text-muted px-2">Chosen by the parent on the school website. Issue the items when the student reports.</small>
+                                </td>
+                            </tr>
+                        @endif
                         <tr>
                             <th>Created At</th>
                             <td>{{ $studentBill->created_at->format('d M Y, H:i') }}</td>

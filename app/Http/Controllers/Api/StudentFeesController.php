@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\School;
 use App\Models\Student;
 use App\Services\FeeAccount;
+use App\Services\FeeExtras;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -20,7 +21,8 @@ use Illuminate\Support\Facades\Log;
  * query is scoped by hand. Both calls need the parent's phone: it must match
  * a number ShulePRO has for the student (FeeAccount / Student::feePhoneKeys).
  * Answers: 200/201 with the account, 404 unknown student, 422 with "code"
- * phone_mismatch, no_phone_on_record, duplicate_reference or validation.
+ * phone_mismatch, no_phone_on_record, duplicate_reference, already_paid or
+ * validation.
  */
 class StudentFeesController extends Controller
 {
@@ -137,5 +139,68 @@ class StudentFeesController extends Controller
         ]);
 
         return response()->json(['payment_id' => $payment->id] + FeeAccount::summary($student), 201);
+    }
+
+    /**
+     * The school bus and school shop a parent chose on the website for the
+     * year (App\Services\FeeExtras). The website prices them from its own
+     * lists and always sends both: uses_bus/uses_shop false removes one.
+     */
+    public function extras(Request $request, string $schoolSlug): JsonResponse
+    {
+        $school = School::resolveBySlug($schoolSlug);
+        $data = $request->validate([
+            'admission_no' => 'required|string|max:50',
+            'phone' => 'required|string|max:30',
+            'year' => 'required|integer|min:2020|max:2100',
+            'uses_bus' => 'required|boolean',
+            'uses_shop' => 'required|boolean',
+        ]);
+        $bus = $request->boolean('uses_bus') ? $request->validate([
+            'bus' => 'required|array',
+            'bus.route' => 'required|string|max:40',
+            'bus.route_name' => 'required|string|max:120',
+            'bus.plan' => 'required|string|max:30',
+            'bus.plan_label' => 'required|string|max:80',
+            'bus.trips' => 'required|integer|min:1|max:20',
+            'bus.amount' => 'required|integer|min:1|max:5000000',
+            'bus.pickup' => 'nullable|string|max:120',
+        ])['bus'] : null;
+        $items = $request->boolean('uses_shop') ? $request->validate([
+            'shop' => 'required|array|min:1|max:60',
+            'shop.*.code' => 'required|string|max:40|distinct',
+            'shop.*.name' => 'required|string|max:120',
+            'shop.*.price' => 'required|integer|min:1|max:1000000',
+            'shop.*.quantity' => 'required|integer|min:1|max:50',
+        ])['shop'] : null;
+
+        $student = $this->student($school, $data['admission_no']);
+        if (! $student) {
+            return response()->json(['code' => 'not_found', 'message' => 'No active student with this admission number.'], 404);
+        }
+        if ($problem = $this->phoneProblem($student, $data['phone'])) {
+            return $problem;
+        }
+
+        $year = (int) $data['year'];
+        $result = FeeExtras::set($student, $year, [
+            'bus' => FeeExtras::busBill($year, $bus),
+            'shop' => FeeExtras::shopBill($year, $items),
+        ]);
+        if (! $result['ok']) {
+            return response()->json([
+                'code' => 'already_paid',
+                'locked' => $result['locked'],
+                'message' => 'Money has been put on this bill already: the school changes it.',
+            ], 422);
+        }
+
+        Log::info('Website bus/shop choice saved', [
+            'school' => $schoolSlug,
+            'admission_no' => $student->admission_no,
+            'changes' => $result['changes'],
+        ]);
+
+        return response()->json(['changes' => $result['changes']] + FeeAccount::summary($student));
     }
 }
