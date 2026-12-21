@@ -30,7 +30,8 @@ use Throwable;
  *   guardian is "Mzazi wa <student>" until the parent registers on the school
  *   website. `guardian_id` still works.
  * - `gender` is male or female (M, F, ME, KE also work) and `date_of_birth` a
- *   date (2011-05-15, 15/05/2011 or an Excel date): both are required.
+ *   date (2011-05-15, 15/05/2011, 15/5/2011, 15 May 2011 or an Excel date):
+ *   both are required, and a wrong one is shown as written.
  *
  * Each row is saved on its own: a bad row is reported and the others are kept.
  */
@@ -117,7 +118,12 @@ class StudentsImport implements ToCollection, WithHeadingRow
 
         $birthDate = $this->date($row->get('date_of_birth'));
         if ($birthDate === null) {
-            $problems[] = 'date of birth is missing or not a date (write it as 2011-05-15)';
+            $written = $this->text($row->get('date_of_birth'));
+            $problems[] = $written === null
+                ? 'date of birth is empty'
+                : "date of birth \"{$written}\" is not a date (write it as 2011-05-15)";
+        } elseif ($birthDate > now()->toDateString()) {
+            $problems[] = "date of birth {$birthDate} is in the future";
         }
 
         $classId = $this->classId($row, $problems);
@@ -298,6 +304,11 @@ class StudentsImport implements ToCollection, WithHeadingRow
         };
     }
 
+    /**
+     * A date as Y-m-d, from an Excel date, 2011-05-15, 2011/5/15, 15/05/2011,
+     * 15-5-2011, 15.5.2011 (day first, as in Tanzania; 5/15/2011 is read
+     * month first because there is no month 15) or 15 May 2011.
+     */
     private function date(mixed $value): ?string
     {
         if ($value === null || $value === '') {
@@ -306,27 +317,48 @@ class StudentsImport implements ToCollection, WithHeadingRow
         if ($value instanceof \DateTimeInterface) {
             return Carbon::instance($value)->toDateString();
         }
-        if (is_numeric($value)) {
-            try {
-                return Carbon::instance(ExcelDate::excelToDateTimeObject((float) $value))->toDateString();
-            } catch (Throwable) {
+        if (is_int($value) || is_float($value) || (is_string($value) && preg_match('/^\d+(\.\d+)?$/', trim($value)))) {
+            // An Excel date: day 10000 is 1927, day 80000 is 2119. A bare year is no date of birth.
+            if ((float) $value < 10000 || (float) $value > 80000) {
                 return null;
             }
+
+            return Carbon::instance(ExcelDate::excelToDateTimeObject((float) $value))->toDateString();
         }
 
-        $text = trim((string) $value);
-        foreach (['Y-m-d', 'd/m/Y', 'd-m-Y', 'd.m.Y', 'Y/m/d'] as $format) {
-            try {
-                $date = Carbon::createFromFormat('!'.$format, $text);
-                if ($date && $date->format($format) === $text) {
-                    return $date->toDateString();
+        $text = preg_replace('/\s+/', ' ', trim((string) $value));
+
+        if (preg_match('/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/', $text, $m)) {
+            return $this->validDate((int) $m[1], (int) $m[2], (int) $m[3]);
+        }
+        if (preg_match('/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/', $text, $m)) {
+            [$first, $second, $year] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+
+            return $second > 12 && $first <= 12
+                ? $this->validDate($year, $first, $second)
+                : $this->validDate($year, $second, $first);
+        }
+        if (preg_match('/[a-z]/i', $text)) {
+            foreach (['j F Y', 'j M Y', 'j-M-Y', 'j-F-Y', 'F j, Y', 'M j, Y', 'F j Y', 'M j Y'] as $format) {
+                try {
+                    $date = Carbon::createFromFormat('!'.$format, $text);
+                    if ($date && Str::lower($date->format($format)) === Str::lower($text)) {
+                        return $date->toDateString();
+                    }
+                } catch (Throwable) {
+                    // try the next format
                 }
-            } catch (Throwable) {
-                // try the next format
             }
         }
 
         return null;
+    }
+
+    private function validDate(int $year, int $month, int $day): ?string
+    {
+        return $year >= 1900 && checkdate($month, $day, $year)
+            ? sprintf('%04d-%02d-%02d', $year, $month, $day)
+            : null;
     }
 
     /** @return array<int, string> the numbers in normal form, as written: "0713…/0754…" gives two */

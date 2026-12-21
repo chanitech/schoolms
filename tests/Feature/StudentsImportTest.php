@@ -147,8 +147,8 @@ class StudentsImportTest extends TestCase
         ]));
 
         $response->assertSessionHas('warning', fn ($message) => str_contains($message, 'Imported 1 students.')
-            && str_contains($message, 'Row 3 (0739): gender must be male or female; date of birth is missing')
-            && str_contains($message, 'Row 4 (0740): date of birth is missing or not a date (write it as 2011-05-15); there is no class named "Form One"')
+            && str_contains($message, 'Row 3 (0739): gender must be male or female; date of birth is empty')
+            && str_contains($message, 'Row 4 (0740): date of birth "2011-02-30" is not a date (write it as 2011-05-15); there is no class named "Form One"')
             && str_contains($message, 'Skipped duplicate admission_no: 0001'));
 
         $this->assertNull($this->student('EXAMPLE-1'));
@@ -156,6 +156,32 @@ class StudentsImportTest extends TestCase
         $this->assertNull($this->student('0740'));
         $this->assertSame('2009-07-06', \Carbon\Carbon::parse($this->student('0741')->date_of_birth)->toDateString());   // an Excel date
         $this->assertNull($this->student('0741')->guardian_id);
+    }
+
+    public function test_dates_of_birth_in_the_forms_people_write_them(): void
+    {
+        $dates = [
+            '2011-05-15' => '2011-05-15', '2011/5/15' => '2011-05-15', '15/05/2011' => '2011-05-15',
+            '15/5/2011' => '2011-05-15', '5/15/2011' => '2011-05-15', '15-5-2011' => '2011-05-15',
+            '15.05.2011' => '2011-05-15', '4/3/2011' => '2011-03-04', '15 May 2011' => '2011-05-15',
+            '15 may  2011' => '2011-05-15', 'May 15, 2011' => '2011-05-15', '15-May-2011' => '2011-05-15',
+        ];
+        $rows = [];
+        $n = 100;
+        foreach (array_keys($dates) as $written) {
+            $rows[] = [(string) ++$n, 'TEST', null, 'STUDENT', 'male', $written, 'Form 1', null, null, null, null];
+        }
+        $rows[] = ['0200', 'TEST', null, 'STUDENT', 'male', '2011', 'Form 1', null, null, null, null];
+        $rows[] = ['0201', 'TEST', null, 'STUDENT', 'male', '2099-01-01', 'Form 1', null, null, null, null];
+
+        $this->import($this->sheet($rows))->assertSessionHas('warning', fn ($message) => str_contains($message, 'Imported 12 students.')
+            && str_contains($message, 'Row 14 (0200): date of birth "2011" is not a date')
+            && str_contains($message, 'Row 15 (0201): date of birth 2099-01-01 is in the future'));
+
+        $n = 100;
+        foreach ($dates as $written => $expected) {
+            $this->assertSame($expected, \Carbon\Carbon::parse($this->student((string) ++$n)->date_of_birth)->toDateString(), $written);
+        }
     }
 
     public function test_the_older_id_columns_still_work(): void
