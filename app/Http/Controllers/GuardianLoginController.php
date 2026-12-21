@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\School;
 use App\Models\User;
+use App\Support\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -12,6 +13,9 @@ use Illuminate\Validation\ValidationException;
 
 class GuardianLoginController extends Controller
 {
+    /** Session flag: the parent signed in with the first password (their phone number). */
+    public const MUST_CHANGE_PASSWORD = 'guardian_must_change_password';
+
     public function showLogin()
     {
         if (Auth::check()) {
@@ -46,15 +50,35 @@ class GuardianLoginController extends Controller
             ]);
         }
 
-        // Normalize phone: strip spaces/dashes so "0712 345 678" matches "0712345678"
-        $phone = preg_replace('/[\s\-\(\)]+/', '', $request->phone);
+        // The number may be written any way (0713…, +255 713…, 255713…, with
+        // spaces): accounts of this school whose number has the same last
+        // nine digits are the candidates. A parent account is tried first.
+        $key = PhoneNumber::key($request->phone);
+        $candidates = $key === null ? collect() : User::withoutSchoolScope()
+            ->where('school_id', $school->id)
+            ->where('phone', 'like', '%'.substr($key, -3))
+            ->get()
+            ->filter(fn (User $u) => PhoneNumber::key($u->phone) === $key)
+            ->sortByDesc(fn (User $u) => $u->hasRole('guardian'));
 
-        // Bypass BelongsToSchool scope — look up globally by phone, then
-        // enforce the school-code match below. Without this, the lookup was
-        // silently filtered by whatever tenant happened to already be bound.
-        $user = User::withoutSchoolScope()->where('phone', $phone)->first();
+        // The first password is the phone number, saved the way it was written
+        // when the account was made; typed in any form it still works.
+        $typedThePhone = $key !== null && PhoneNumber::key($request->password) === $key;
+        $user = $candidates->first(function (User $u) use ($request, $typedThePhone, $key) {
+            $tries = [$request->password];
+            if ($typedThePhone) {
+                $tries = array_merge($tries, [$u->phone, preg_replace('/[\s\-\(\)]+/', '', (string) $u->phone), '0'.$key, '255'.$key, '+255'.$key]);
+            }
+            foreach (array_unique(array_filter($tries)) as $password) {
+                if (Hash::check($password, $u->password)) {
+                    return true;
+                }
+            }
 
-        if (! $user || ! Hash::check($request->password, $user->password)) {
+            return false;
+        });
+
+        if (! $user) {
             throw ValidationException::withMessages([
                 'phone' => 'The phone number or password is incorrect.',
             ]);
@@ -66,16 +90,18 @@ class GuardianLoginController extends Controller
             ]);
         }
 
-        if ((int) $user->school_id !== (int) $school->id) {
-            throw ValidationException::withMessages([
-                'school_code' => 'This account does not belong to this school.',
-            ]);
-        }
-
         Auth::login($user, $request->boolean('remember'));
 
         $request->session()->regenerate();
         $request->session()->put('tenant_school_id', $school->id);
+
+        // Signed in with the phone number as password (the first password):
+        // the parent chooses their own before using the portal.
+        if ($typedThePhone) {
+            $request->session()->put(self::MUST_CHANGE_PASSWORD, true);
+
+            return redirect()->route('guardian.password.edit');
+        }
 
         return redirect()->route('guardian.dashboard');
     }

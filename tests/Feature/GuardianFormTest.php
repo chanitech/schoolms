@@ -145,4 +145,17 @@ class GuardianFormTest extends TestCase
             $this->assertStringContainsString('Parents sign in with their phone number', $html);
         }
     }
+
+    public function test_staff_numbers_are_saved_as_0713(): void
+    {
+        $guardian = $this->guardian('0713000000', ['last_name' => 'wa Neema']);
+
+        $this->actingAs($this->staff())->put(route('guardians.update', $guardian), $this->form(['phone' => '+255 754 123 456']))
+            ->assertSessionHasNoErrors();
+        $this->assertSame('0754123456', $guardian->fresh()->phone);
+
+        $this->actingAs($this->staff())->post(route('guardians.store'), $this->form(['phone' => '255 688 111 222', 'student_ids' => []]))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(1, Guardian::withoutGlobalScope('school')->where('phone', '0688111222')->count());
+    }
 }

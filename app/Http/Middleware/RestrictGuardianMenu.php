@@ -23,6 +23,7 @@ class RestrictGuardianMenu
                 ['text' => 'Fees & Payments', 'route' => 'guardian.fees', 'icon' => 'fas fa-wallet'],
                 ['text' => 'Notice Board', 'route' => 'notices.index', 'icon' => 'fas fa-bullhorn'],
                 ['text' => 'Suggestions', 'route' => 'guardian.suggestions.index', 'icon' => 'fas fa-comment-dots'],
+                ['text' => 'Change Password', 'route' => 'guardian.password.edit', 'icon' => 'fas fa-key'],
             ]]);
         }
 

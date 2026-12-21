@@ -121,7 +121,7 @@ require __DIR__.'/auth.php';
 // from ever reaching the login form.
 Route::prefix('guardian')->name('guardian.')->group(function () {
     Route::get('/login',  [GuardianLoginController::class, 'showLogin'])->name('login')->middleware('guest');
-    Route::post('/login', [GuardianLoginController::class, 'login'])->name('login.post')->middleware('guest');
+    Route::post('/login', [GuardianLoginController::class, 'login'])->name('login.post')->middleware(['guest', 'throttle:10,1']);
     Route::post('/logout', [GuardianLoginController::class, 'logout'])->name('logout');
 });
 
@@ -324,6 +324,10 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
     // or Laravel treats "teacher-assignments" as a {subject} ID (404).
     Route::get('subjects/teacher-assignments', [SubjectController::class, 'teacherAssignments'])->name('subjects.teacher-assignments');
     Route::put('subjects/{subject}/classes/{class}/teacher', [SubjectController::class, 'updateTeacherAssignment'])->name('subjects.update-teacher-assignment');
+
+    // Staff set a parent's password back to their phone number (the parent
+    // then chooses a new one when they sign in).
+    Route::post('guardians/{guardian}/reset-password', [GuardianController::class, 'resetPassword'])->name('guardians.reset-password');
 
     // ==================== OTHER RESOURCE ROUTES ====================
     Route::resources([
@@ -545,7 +549,10 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
     });
 
     // ==================== GUARDIAN PORTAL ====================
-    Route::middleware(['auth', 'role:guardian'])->prefix('guardian')->name('guardian.')->group(function () {
+    Route::middleware(['auth', 'role:guardian', \App\Http\Middleware\EnsureGuardianPasswordChanged::class])->prefix('guardian')->name('guardian.')->group(function () {
+        // Parents choose their own password (the first one is their phone number).
+        Route::get('/password', [\App\Http\Controllers\GuardianPasswordController::class, 'edit'])->name('password.edit');
+        Route::put('/password', [\App\Http\Controllers\GuardianPasswordController::class, 'update'])->name('password.update');
         Route::get('/dashboard', [GuardianController::class, 'dashboard'])->name('dashboard');
         Route::get('/fees', [GuardianController::class, 'fees'])->name('fees');
         Route::get('/result/{student}', [GuardianController::class, 'showResult'])->name('result.show');
