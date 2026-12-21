@@ -59,7 +59,12 @@
                         <td>{!! $bill->academicSession ? e($bill->academicSession->name) : '<span class="text-danger">Not set: edit the bill</span>' !!}</td>
                         <td>{{ $bill->schoolClass?->name ?? 'N/A' }}</td>
                         <td>{{ number_format($bill->amount, 2) }}</td>
-                        <td>{{ $bill->student_bills_count }}</td>
+                        <td>
+                            {{ $bill->student_bills_count }}
+                            @if(($late[$bill->id] ?? 0) > 0)
+                                <a href="{{ route('finance.bills.show', $bill->id) }}" class="badge bg-warning text-dark">{{ $late[$bill->id] }} new not billed</a>
+                            @endif
+                        </td>
                         <td>{{ $bill->due_date?->format('Y-m-d') ?? '-' }}</td>
                         <td>
                             <a href="{{ route('finance.bills.show', $bill->id) }}" class="btn btn-sm btn-info">View</a>

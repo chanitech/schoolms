@@ -48,6 +48,9 @@ class StudentsImport implements ToCollection, WithHeadingRow
     /** @var array{linked: int, created: int} */
     private array $guardians = ['linked' => 0, 'created' => 0];
 
+    /** @var array<int, true> classes that received students */
+    private array $classIds = [];
+
     private ?School $school;
 
     public function __construct(private bool $skipDuplicates = true)
@@ -171,6 +174,7 @@ class StudentsImport implements ToCollection, WithHeadingRow
         });
 
         $this->successCount++;
+        $this->classIds[$classId] = true;
     }
 
     /**
@@ -410,6 +414,12 @@ class StudentsImport implements ToCollection, WithHeadingRow
     }
 
     /** @return array{linked: int, created: int} */
+    /** @return list<int> the classes the imported students went into */
+    public function classIds(): array
+    {
+        return array_keys($this->classIds);
+    }
+
     public function guardians(): array
     {
         return $this->guardians;
