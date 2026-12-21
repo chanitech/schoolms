@@ -489,6 +489,10 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
         // Bills
         Route::resource('bills', BillController::class);
 
+        // Year-end balances brought forward (debts and credits), shared with the school website
+        Route::get('balances', [\App\Http\Controllers\BalanceBroughtForwardController::class, 'index'])->name('balances.index');
+        Route::post('balances', [\App\Http\Controllers\BalanceBroughtForwardController::class, 'store'])->name('balances.store');
+
         // Student Bills
         Route::resource('student-bills', StudentBillController::class);
         Route::get('student_bills', [StudentBillController::class, 'index'])->name('student_bills.index');

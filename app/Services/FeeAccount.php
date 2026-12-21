@@ -1,0 +1,222 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Payment;
+use App\Models\Student;
+use App\Models\StudentBill;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * One student's fees as the school website shows them to parents, and the
+ * two money steps that come from outside ShulePRO:
+ *
+ * - the year-end balance brought forward (a StudentBill with
+ *   carried_from_year; a debt is a positive total, a credit a negative one);
+ * - payments that parents record on the website (source 'website'). They wait
+ *   unapplied until an accountant verifies them on Payments → Review, and are
+ *   then spread over the student's open bills, oldest first, one Payment row
+ *   per bill as ShulePRO's own payments are.
+ */
+class FeeAccount
+{
+    public const SOURCE_WEBSITE = 'website';
+
+    /** Every query here is made without the tenant scope: the API has no logged-in school. */
+    private static function bills(Student $student): Collection
+    {
+        return StudentBill::withoutGlobalScope('school')
+            ->with(['bill' => fn ($q) => $q->withoutGlobalScope('school')])
+            ->where('student_id', $student->id)
+            ->get()
+            ->sortBy(fn (StudentBill $b) => [
+                $b->carried_from_year ? 0 : 1,
+                $b->due_date?->format('Y-m-d') ?? '9999-12-31',
+                $b->id,
+            ])
+            ->values();
+    }
+
+    public static function label(StudentBill $bill): string
+    {
+        return $bill->bill->title ?? $bill->notes ?? 'Bill';
+    }
+
+    /** What the website needs: the student, each bill, the payments and the totals. */
+    public static function summary(Student $student): array
+    {
+        $student->loadMissing(['class' => fn ($q) => $q->withoutGlobalScope('school')]);
+        $bills = self::bills($student);
+
+        $payments = Payment::withoutGlobalScope('school')
+            ->where('student_id', $student->id)
+            ->orderByDesc('payment_date')->orderByDesc('id')
+            ->get();
+
+        $awaiting = $payments->where('source', self::SOURCE_WEBSITE)
+            ->where('applied', false)->where('status', 'pending')->sum('amount');
+
+        return [
+            'student' => [
+                'admission_no' => $student->admission_no,
+                'name' => trim(implode(' ', array_filter([$student->first_name, $student->middle_name, $student->last_name]))),
+                'class' => $student->class->name ?? null,
+                'account_code' => $student->account_code,
+            ],
+            'bills' => $bills->map(fn (StudentBill $b) => [
+                'id' => $b->id,
+                'title' => self::label($b),
+                'carried_from_year' => $b->carried_from_year,
+                'total' => (float) $b->total_amount,
+                'paid' => (float) $b->amount_paid,
+                'balance' => (float) $b->balance,
+                'status' => $b->status,
+                'due_date' => $b->due_date?->format('Y-m-d'),
+            ])->all(),
+            'payments' => $payments->map(fn (Payment $p) => [
+                'id' => $p->id,
+                'date' => $p->payment_date?->format('Y-m-d'),
+                'amount' => (float) $p->amount,
+                'method' => $p->payment_method,
+                'reference' => $p->reference,
+                'source' => $p->source,
+                // For parents: counted (verified or recorded by staff), waiting, or not accepted.
+                'state' => match (true) {
+                    $p->source === self::SOURCE_WEBSITE && $p->status === 'flagged' && ! $p->applied => 'not_accepted',
+                    $p->source === self::SOURCE_WEBSITE && ! $p->applied => 'waiting',
+                    default => 'counted',
+                },
+            ])->all(),
+            'totals' => [
+                'billed' => (float) $bills->sum('total_amount'),
+                'paid' => (float) $bills->sum('amount_paid'),
+                'balance' => (float) $bills->sum('balance'),
+                'awaiting_verification' => (float) $awaiting,
+            ],
+        ];
+    }
+
+    /**
+     * Create or update the year-end balance brought forward for one student.
+     * Payments already applied to the row are kept; its total is replaced.
+     * A zero balance makes no row (and zeroes an existing one).
+     */
+    public static function setBroughtForward(Student $student, int $year, float $balance): ?StudentBill
+    {
+        $row = StudentBill::withoutGlobalScope('school')
+            ->where('student_id', $student->id)
+            ->where('carried_from_year', $year)
+            ->first();
+
+        if (! $row && abs($balance) < 0.005) {
+            return null;
+        }
+
+        $row ??= new StudentBill([
+            'school_id' => $student->school_id,
+            'student_id' => $student->id,
+            'bill_id' => null,
+            'carried_from_year' => $year,
+            'amount_paid' => 0,
+        ]);
+
+        $row->school_id = $student->school_id;
+        $row->total_amount = round($balance, 2);
+        $row->notes = $balance < 0
+            ? "Credit brought forward from {$year} (paid in advance)"
+            : "Balance brought forward from {$year}";
+
+        self::refresh($row);
+
+        return $row;
+    }
+
+    /** StudentBill::updateBalanceAndStatus() calls a credit row (negative total, nothing paid) "unpaid". */
+    public static function refresh(StudentBill $row): void
+    {
+        if ((float) $row->total_amount < 0) {
+            $row->balance = $row->total_amount - $row->amount_paid;
+            $row->status = 'overpaid';
+            $row->save();
+
+            return;
+        }
+
+        $row->updateBalanceAndStatus();
+    }
+
+    /**
+     * Add a verified website payment to the student's bills. It pays the
+     * oldest open bills first (the debt brought forward, then by due date);
+     * when it covers more than one bill, the extra parts become their own
+     * verified Payment rows with the same reference. Money left over after
+     * every bill is paid stays on the last bill as an overpayment, so the
+     * student's total balance is always right.
+     *
+     * @return Collection<int, Payment> the payment rows that now hold the money
+     */
+    public static function applyWebsitePayment(Payment $payment, ?int $verifiedBy): Collection
+    {
+        return DB::transaction(function () use ($payment, $verifiedBy) {
+            $payment = Payment::withoutGlobalScope('school')->lockForUpdate()->findOrFail($payment->id);
+            if ($payment->applied) {
+                return collect([$payment]);
+            }
+
+            $student = Student::withoutGlobalScope('school')->findOrFail($payment->student_id);
+            $bills = self::bills($student);
+            $open = $bills->filter(fn (StudentBill $b) => (float) $b->balance > 0)->values();
+            if ($open->isEmpty()) {
+                // Nothing owed yet (for example the new year's bills are not made):
+                // keep it as credit on the newest bill, or on a new "paid in
+                // advance" row when the student has no bill at all.
+                $open = collect([$bills->last() ?? StudentBill::create([
+                    'school_id' => $student->school_id,
+                    'student_id' => $student->id,
+                    'bill_id' => null,
+                    'total_amount' => 0,
+                    'amount_paid' => 0,
+                    'balance' => 0,
+                    'status' => 'paid',
+                    'notes' => 'Paid in advance',
+                ])]);
+            }
+
+            $left = round((float) $payment->amount, 2);
+            $rows = collect();
+
+            foreach ($open as $i => $bill) {
+                if ($left <= 0) {
+                    break;
+                }
+                $isLast = $i === $open->count() - 1;
+                $part = $isLast ? $left : min($left, round((float) $bill->balance, 2));
+                if ($part <= 0) {
+                    continue;
+                }
+
+                $row = $rows->isEmpty() ? $payment : $payment->replicate(['id']);
+                $row->forceFill([
+                    'student_bill_id' => $bill->id,
+                    'class_id' => $payment->class_id ?? $bill->bill->class_id ?? $student->class_id,
+                    'amount' => $part,
+                    'status' => 'verified',
+                    'verified_by' => $verifiedBy,
+                    'applied' => true,
+                ]);
+                if ($rows->isNotEmpty()) {
+                    $row->note = trim(($payment->note ? $payment->note.' ' : '')."(Part of website payment #{$payment->id})");
+                }
+                $row->save();
+                $rows->push($row);
+
+                $bill->amount_paid = (float) $bill->amount_paid + $part;
+                self::refresh($bill);
+                $left = round($left - $part, 2);
+            }
+
+            return $rows;
+        });
+    }
+}

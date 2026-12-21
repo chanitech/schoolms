@@ -35,23 +35,44 @@
                     <table class="table table-bordered table-hover">
                         <thead class="bg-light">
                             <tr>
+                                <th>Date</th>
                                 <th>Student</th>
                                 <th>Class</th>
                                 <th>Bill</th>
                                 <th>Amount (TZS)</th>
                                 <th>Method</th>
+                                <th>Reference</th>
                                 <th>Status</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             @foreach($payments as $payment)
+                            @php($payer = $payment->studentBill->student ?? $payment->student)
+                            @php($fromWebsite = $payment->source === \App\Services\FeeAccount::SOURCE_WEBSITE)
                             <tr>
-                                <td>{{ $payment->studentBill->student->first_name ?? '—' }} {{ $payment->studentBill->student->last_name ?? '' }}</td>
+                                <td class="text-nowrap">{{ $payment->payment_date?->format('d M Y') ?? '—' }}</td>
+                                <td>
+                                    {{ $payer->first_name ?? '—' }} {{ $payer->last_name ?? '' }}
+                                    @if($payer?->admission_no)
+                                        <div class="small text-muted">{{ $payer->admission_no }}</div>
+                                    @endif
+                                </td>
                                 <td>{{ $payment->schoolClass->name ?? '—' }}</td>
-                                <td>{{ $payment->studentBill->bill->title ?? '—' }}</td>
+                                <td>
+                                    @if($fromWebsite)
+                                        <span class="badge badge-info" title="Recorded by a parent on the school website">Website</span>
+                                        <div class="small text-muted">Added to the student's bills when verified</div>
+                                        @if($payment->payer_name || $payment->payer_phone)
+                                            <div class="small">Paid by {{ $payment->payer_name ?: '—' }} {{ $payment->payer_phone }}</div>
+                                        @endif
+                                    @else
+                                        {{ $payment->studentBill?->bill?->title ?? $payment->studentBill?->notes ?? '—' }}
+                                    @endif
+                                </td>
                                 <td>{{ number_format($payment->amount, 2) }}</td>
                                 <td>{{ $payment->payment_method ?? '—' }}</td>
+                                <td>{{ $payment->reference ?? '—' }}</td>
                                 <td>
                                     @if($payment->status === 'flagged')
                                         <span class="badge badge-danger">Flagged</span>

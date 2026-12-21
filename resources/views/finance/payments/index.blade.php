@@ -39,12 +39,19 @@
                 @forelse($payments as $payment)
                     <tr>
                         <td>{{ $loop->iteration + ($payments->currentPage() - 1) * $payments->perPage() }}</td>
-                        <td>{{ $payment->studentBill->student->full_name ?? 'N/A' }}</td>
-                        <td>{{ $payment->studentBill->bill->title ?? 'N/A' }}</td>
+                        <td>{{ $payment->studentBill->student->full_name ?? $payment->student->full_name ?? 'N/A' }}</td>
+                        <td>
+                            @if($payment->source === \App\Services\FeeAccount::SOURCE_WEBSITE && ! $payment->applied)
+                                <span class="badge badge-info">Website</span>
+                                {{ $payment->status === 'flagged' ? 'Not accepted' : 'Awaiting verification' }}
+                            @else
+                                {{ $payment->studentBill->bill->title ?? $payment->studentBill->notes ?? 'N/A' }}
+                            @endif
+                        </td>
                         <td>{{ number_format($payment->amount, 2) }}</td>
                         <td>{{ $payment->payment_method ?? '-' }}</td>
                         <td>{{ $payment->payment_date->format('d M Y') }}</td>
-                        <td>{{ $payment->recordedBy->name ?? 'N/A' }}</td>
+                        <td>{{ $payment->user->name ?? ($payment->source === \App\Services\FeeAccount::SOURCE_WEBSITE ? 'Parent (website)' : 'N/A') }}</td>
                         <td>
                             <a href="{{ route('finance.payments.receipt', $payment->id) }}" class="btn btn-info btn-sm">
                                 <i class="fas fa-receipt"></i> View

@@ -21,6 +21,8 @@ class StudentBill extends Model
         'balance',      // remaining balance
         'status',       // 'unpaid', 'partial', 'paid', 'overpaid'
         'due_date',
+        'notes',
+        'carried_from_year', // year-end balance brought forward (see FeeAccount)
     ];
 
     protected $casts = [

@@ -45,6 +45,12 @@ class Student extends Model
         'address',
         'phone',
         'email',
+        'account_code',
+        'billing_phones',
+    ];
+
+    protected $casts = [
+        'billing_phones' => 'array',
     ];
 
     /* ============================
@@ -404,4 +410,34 @@ public function pocketTransactions()
 {
     return $this->hasMany(\App\Models\PocketTransaction::class, 'student_id');
 }
+
+    /* ============================
+     | 🔹 FEES: PHONE CHECK FOR THE SCHOOL WEBSITE
+     ============================ */
+
+    /** Last nine digits of a Tanzanian number, so 0754…, 255754… and +255 754… compare equal. */
+    public static function phoneKey(?string $phone): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $phone);
+
+        return strlen($digits) >= 9 ? substr($digits, -9) : null;
+    }
+
+    /** Phone keys a parent may use to open this student's fees: the year-end sheet's numbers, the student's and the guardian's. */
+    public function feePhoneKeys(): array
+    {
+        $phones = array_merge(
+            (array) ($this->billing_phones ?? []),
+            [$this->phone, $this->guardian()->withoutGlobalScope('school')->value('phone')]
+        );
+
+        return array_values(array_unique(array_filter(array_map([self::class, 'phoneKey'], $phones))));
+    }
+
+    public function matchesFeePhone(?string $phone): bool
+    {
+        $key = self::phoneKey($phone);
+
+        return $key !== null && in_array($key, $this->feePhoneKeys(), true);
+    }
 }

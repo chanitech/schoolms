@@ -155,7 +155,10 @@ class ParentSms
         return $this->sms->sendBulk($recipients, $msg, 'results', $key)['sent'];
     }
 
-    public function paymentReceipt(Payment $payment): int
+    /**
+     * @param  float|null  $amount  the whole amount when one payment was split over several bills
+     */
+    public function paymentReceipt(Payment $payment, ?float $amount = null): int
     {
         $school = $this->school();
         if (! $school) return 0;
@@ -168,11 +171,19 @@ class ParentSms
         if (! $guardian?->phone) return 0;
 
         $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+        $bill = $payment->studentBill?->bill?->title ?? 'ada';
+        $balance = $payment->studentBill?->balance ?? 0;
+        if ($payment->source === FeeAccount::SOURCE_WEBSITE) {
+            // A website payment can be spread over several bills: the parent
+            // paid "fees", so quote the whole amount and the student's whole balance.
+            $bill = $s['language'] === 'en' ? 'fees' : 'ada';
+            $balance = max(0, FeeAccount::summary($payment->student)['totals']['balance']);
+        }
         $msg = self::render($t['receipt'], [
-            'amount'  => self::money($payment->amount),
-            'bill'    => $payment->studentBill?->bill?->title ?? 'ada',
+            'amount'  => self::money($amount ?? $payment->amount),
+            'bill'    => $bill,
             'student' => trim("{$payment->student->first_name} {$payment->student->last_name}"),
-            'balance' => self::money($payment->studentBill?->balance ?? 0),
+            'balance' => self::money($balance),
             'receipt' => str_pad($payment->id, 5, '0', STR_PAD_LEFT),
             'school'  => self::signature($school, $s),
         ]);
