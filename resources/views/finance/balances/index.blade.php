@@ -16,6 +16,18 @@
             {{ $report['credits'] }} have credit of TZS {{ number_format($report['credit_total']) }};
             {{ $report['paid_up'] }} are paid up.
         </div>
+        @if(! empty($report['other_bills']))
+            <div class="alert alert-warning">
+                <strong>Check these students:</strong> they already have other bills with a balance in ShulePRO.
+                The year-end balance should already include last year's fees, so the same money could count twice.
+                Close or adjust those bills, or leave the student out of the file.
+                <ul class="mb-0">
+                    @foreach($report['other_bills'] as $line)
+                        <li>{{ $line }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
         @if($report['not_found'] || $report['bad_rows'])
             <div class="alert alert-warning">
                 <strong>Rows not imported:</strong>

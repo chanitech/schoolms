@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\School;
 use App\Models\Student;
+use App\Models\StudentBill;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use RuntimeException;
@@ -93,12 +94,12 @@ class BalanceBroughtForwardImport
 
     /**
      * @return array{students: int, debts: int, credits: int, paid_up: int, debt_total: float, credit_total: float,
-     *               not_found: array<int, string>, bad_rows: array<int, string>, saved: bool}
+     *               not_found: array<int, string>, bad_rows: array<int, string>, other_bills: array<int, string>, saved: bool}
      */
     public static function run(School $school, int $year, array $rows, bool $save = true): array
     {
         $report = ['students' => 0, 'debts' => 0, 'credits' => 0, 'paid_up' => 0,
-            'debt_total' => 0.0, 'credit_total' => 0.0, 'not_found' => [], 'bad_rows' => [], 'saved' => $save];
+            'debt_total' => 0.0, 'credit_total' => 0.0, 'not_found' => [], 'bad_rows' => [], 'other_bills' => [], 'saved' => $save];
 
         $work = function () use ($school, $year, $rows, $save, &$report) {
             foreach ($rows as $i => $row) {
@@ -120,6 +121,17 @@ class BalanceBroughtForwardImport
                 }
 
                 $report['students']++;
+
+                // The sheet's balance already includes last year's fees: a bill
+                // still open in ShulePRO would count the same money twice.
+                $open = StudentBill::withoutGlobalScope('school')
+                    ->where('student_id', $student->id)
+                    ->where(fn ($q) => $q->whereNull('carried_from_year')->orWhere('carried_from_year', '!=', $year))
+                    ->sum('balance');
+                if (abs((float) $open) >= 0.005) {
+                    $report['other_bills'][] = "Row {$line} ({$label}): other bills in ShulePRO have a balance of ".number_format((float) $open).'.';
+                }
+
                 if ($balance > 0) {
                     $report['debts']++;
                     $report['debt_total'] += $balance;

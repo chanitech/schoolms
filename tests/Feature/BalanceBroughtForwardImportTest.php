@@ -142,6 +142,26 @@ class BalanceBroughtForwardImportTest extends TestCase
         $this->assertSame('SKAAAB001', $this->student('0001')->account_code, 'Empty columns leave earlier values alone.');
     }
 
+    public function test_students_with_other_open_bills_are_flagged(): void
+    {
+        StudentBill::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'student_id' => $this->student('0001')->id, 'bill_id' => null,
+            'total_amount' => 120000, 'amount_paid' => 0, 'balance' => 120000, 'status' => 'unpaid', 'notes' => 'Term 3 2026',
+        ]);
+
+        $report = BalanceBroughtForwardImport::run($this->school, 2026, BalanceBroughtForwardImport::readFile($this->csvFile()), false);
+
+        $this->assertSame(['Row 2 (0001 Asha Mussa): other bills in ShulePRO have a balance of 120,000.'], $report['other_bills']);
+    }
+
+    private function csvFile(): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'bbf').'.csv';
+        file_put_contents($path, $this->csv);
+
+        return $path;
+    }
+
     public function test_a_file_without_the_needed_columns_is_refused(): void
     {
         $this->csv = "student,amount\n0001,5000\n";

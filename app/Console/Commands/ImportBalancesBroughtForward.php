@@ -52,6 +52,9 @@ class ImportBalancesBroughtForward extends Command
         foreach ($report['bad_rows'] as $line) {
             $this->warn($line);
         }
+        foreach ($report['other_bills'] as $line) {
+            $this->warn("Check: {$line} The brought-forward balance should already include them.");
+        }
 
         return self::SUCCESS;
     }
