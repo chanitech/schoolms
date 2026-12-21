@@ -77,6 +77,7 @@ class StudentFeesController extends Controller
             'phone' => 'required|string|max:30',
             'amount' => 'required|numeric|min:1|max:100000000',
             'method' => 'required|string|max:50',
+            'bank' => 'nullable|string|max:20',   // a bank code (config/fees.php); else read from the method
             'reference' => 'required|string|max:100',
             'payment_date' => 'required|date|after:2020-01-01|before_or_equal:today',
             'payer_name' => 'nullable|string|max:120',
@@ -110,6 +111,8 @@ class StudentFeesController extends Controller
             'class_id' => $student->class_id,
             'amount' => round((float) $data['amount'], 2),
             'payment_method' => $data['method'],
+            // The bank's accountant verifies it (App\Support\FeeBanks).
+            'bank' => \App\Support\FeeBanks::fromText($data['bank'] ?? null) ?? \App\Support\FeeBanks::fromText($data['method']),
             'reference' => $reference,
             'payment_date' => $data['payment_date'],
             'recorded_by' => null,
@@ -120,6 +123,11 @@ class StudentFeesController extends Controller
             'payer_name' => $data['payer_name'] ?? null,
             'payer_phone' => $data['phone'],
         ]);
+
+        // The bank's accountant gets an SMS to verify it (SMS → Automatic SMS).
+        if (\App\Services\ParentSms::enabled('accountant_alert', $school)) {
+            \App\Services\ParentSms::afterResponse(fn (\App\Services\ParentSms $sms) => $sms->websitePaymentAlert($school, $payment));
+        }
 
         Log::info('Website fee payment recorded', [
             'school' => $schoolSlug,

@@ -37,7 +37,9 @@
                         'absence'      => ['fas fa-user-times', 'Absent from school', 'When a student is marked <b>Absent</b> in today\'s register, their parent gets an SMS. Sent once per student per day.'],
                         'results'      => ['fas fa-poll', 'Results published', 'When the head of school publishes an exam, parents of students in that exam get one SMS.'],
                         'receipt'      => ['fas fa-receipt', 'Payment receipt', 'When a payment is recorded, the parent gets the amount, the remaining balance and the receipt number.'],
-                        'fee_reminder' => ['fas fa-bell', 'Fee reminders', 'Each morning at 08:00, parents with an unpaid balance get a reminder before the due date and on the due date.'],
+                        'fee_reminder' => ['fas fa-bell', 'Fee reminders', 'Each morning at 08:00, parents with an unpaid balance get a reminder before the due date and on the due date. Only bills with a due date are reminded: set it when you make or edit a class bill.'],
+                        'not_accepted' => ['fas fa-times-circle', 'Payment not accepted', 'When the accountant flags a payment a parent recorded on the school website, the parent is told, with the reason you write when flagging it.'],
+                        'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website, the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it.'],
                     ];
                 @endphp
                 <div class="card card-outline card-primary">
@@ -90,6 +92,12 @@
                             <small class="form-text text-muted">A short school name keeps each message to one SMS, e.g. "Kitungwa Sec".</small>
                         </div>
                         <div class="form-group">
+                            <label for="sender_id">Sender name</label>
+                            <input type="text" name="sender_id" id="sender_id" maxlength="11" class="form-control"
+                                   value="{{ old('sender_id', $settings['sender_id']) }}" placeholder="{{ config('services.beem.sender_id') }}" {{ $canEdit ? '' : 'disabled' }}>
+                            <small class="form-text text-muted">The name parents see as the sender, e.g. "KASS". It must show <b>Active</b> under Sender IDs on the same Beem account as this server's keys. Leave empty for the server's default.</small>
+                        </div>
+                        <div class="form-group">
                             <label for="reminder_days">Send fee reminders</label>
                             <select name="reminder_days" id="reminder_days" class="form-control" {{ $canEdit ? '' : 'disabled' }}>
                                 @foreach([1, 2, 3, 5, 7, 14] as $d)
@@ -100,6 +108,10 @@
                         <p class="text-muted small mb-0">
                             <i class="fas fa-info-circle mr-1"></i>Each SMS is paid for from the school's SMS balance. Messages longer than
                             160 characters count as two. Parents without a valid phone number are skipped and shown in Sent Messages.
+                        </p>
+                        <p class="text-muted small mb-0 mt-2">
+                            <i class="fas fa-file-invoice-dollar mr-1"></i>To text parents their fee balance, use
+                            <a href="{{ route('sms.balances') }}">SMS → Fee Balances</a>.
                         </p>
                     </div>
                     <div class="card-footer">

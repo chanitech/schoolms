@@ -709,6 +709,7 @@ return [
             'submenu' => [
                 ['text' => 'Compose / Send', 'url' => 'sms/compose', 'icon' => 'fas fa-paper-plane', 'can' => 'send sms'],
                 ['text' => 'Automatic SMS',  'url' => 'sms/automatic', 'icon' => 'fas fa-robot', 'can' => 'send sms'],
+                ['text' => 'Fee Balances',   'url' => 'sms/balances', 'icon' => 'fas fa-file-invoice-dollar', 'can' => 'send sms'],
                 ['text' => 'Sent Messages',  'url' => 'sms',         'icon' => 'fas fa-history',      'can' => 'send sms'],
             ],
         ],

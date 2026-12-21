@@ -89,6 +89,22 @@
             </div>
 
             <div class="form-group mb-3">
+                <label for="bank">Bank</label>
+                @if($myBank)
+                    <input type="text" class="form-control" value="{{ $banks[$myBank] }}" disabled>
+                    <small class="form-text text-muted">You record and verify {{ $banks[$myBank] }} payments.</small>
+                @else
+                    <select name="bank" id="bank" class="form-control">
+                        <option value="">-- Not through a bank --</option>
+                        @foreach($banks as $code => $bankName)
+                            <option value="{{ $code }}" {{ old('bank') === $code ? 'selected' : '' }}>{{ $bankName }}</option>
+                        @endforeach
+                    </select>
+                    <small class="form-text text-muted">That bank's accountant verifies the payment.</small>
+                @endif
+            </div>
+
+            <div class="form-group mb-3">
                 <label for="reference">Reference (optional)</label>
                 <input 
                     type="text" 

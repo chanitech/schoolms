@@ -110,11 +110,15 @@ class FinanceDashboardController extends Controller
             ->with('schoolClass')
             ->get();
 
-        $pendingClassPayments = $assignedClasses->isNotEmpty()
-            ? Payment::whereIn('class_id', $assignedClasses->pluck('class_id'))
+        // A bank's accountant: the payments of their bank; else a class accountant's classes.
+        $myBank = \App\Support\FeeBanks::of($user);
+        $pendingClassPayments = match (true) {
+            $myBank !== null => Payment::where('bank', $myBank)->whereIn('status', ['pending', 'flagged'])->count(),
+            $assignedClasses->isNotEmpty() => Payment::whereIn('class_id', $assignedClasses->pluck('class_id'))
                 ->whereIn('status', ['pending', 'flagged'])
-                ->count()
-            : null;
+                ->count(),
+            default => null,
+        };
 
         $myProcurementRequests = ProcurementRequest::where('requested_by', $user->id)
             ->latest()

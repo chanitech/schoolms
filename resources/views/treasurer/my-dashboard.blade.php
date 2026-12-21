@@ -15,7 +15,7 @@
             <div class="small-box bg-warning">
                 <div class="inner">
                     <h3>{{ $pendingClassPayments }}</h3>
-                    <p>Payments Awaiting Your Verification</p>
+                    <p>{{ \App\Support\FeeBanks::of(auth()->user()) ? \App\Support\FeeBanks::name(\App\Support\FeeBanks::of(auth()->user())).' payments' : 'Payments' }} Awaiting Your Verification</p>
                 </div>
                 <i class="icon fas fa-check-double"></i>
                 <a href="{{ route('finance.payments.review') }}" class="small-box-footer">View <i class="fas fa-arrow-circle-right"></i></a>

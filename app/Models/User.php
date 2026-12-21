@@ -31,6 +31,7 @@ class User extends Authenticatable
         'name', 'email', 'password',
         'first_name', 'last_name', 'phone',
         'department_id', 'position', 'photo', 'role',
+        'fee_bank', // the bank whose fee payments this accountant handles (App\Support\FeeBanks)
     ];
 
 // Optional: helper for full name

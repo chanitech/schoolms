@@ -9,13 +9,20 @@ use App\Models\School;
 use App\Models\SmsLog;
 use App\Models\Student;
 use App\Models\StudentBill;
+use App\Models\User;
+use App\Support\FeeBanks;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Automatic SMS to parents, switched on per school under SMS → Automatic SMS:
- * absence, results published, payment receipt and fee reminders.
+ * absence, results published, payment receipt, payment not accepted, fee
+ * reminders, and an alert to the bank's accountant when a parent records a
+ * payment on the school website. Fee balances are sent by hand from
+ * SMS → Fee Balances. Fee texts are kept to one SMS (160 characters), since
+ * the school pays for each one.
  *
  * Every message carries a dedupe key, so one event texts a parent once even
  * if a register is saved twice or an exam is unpublished and published again.
@@ -27,10 +34,17 @@ class ParentSms
         'results'       => false,
         'receipt'       => false,
         'fee_reminder'  => false,
+        'not_accepted'  => false,
+        'accountant_alert' => false,
         'language'      => 'sw',
         'reminder_days' => 3,
         'signature'     => null,
+        'sender_id'     => null,   // empty: the server's BEEM_SENDER_ID
+        'pay_info'      => null,   // the payment line of the fee balance SMS
     ];
+
+    /** One SMS: longer texts are charged as two or more. */
+    public const SMS_LENGTH = 160;
 
     public const TEMPLATES = [
         'sw' => [
@@ -39,6 +53,13 @@ class ParentSms
             'receipt'      => 'Tumepokea TZS {amount} ya {bill} kwa {student}. Salio: TZS {balance}. Risiti #{receipt}. Asante. {school}',
             'fee_reminder' => 'Mzazi, kumbukumbu: {bill} ya {student}, salio TZS {balance}, inatakiwa kulipwa {due}. {school}',
             'fee_due'      => 'Mzazi, leo ni mwisho wa kulipa {bill} ya {student}. Salio: TZS {balance}. {school}',
+            'not_accepted' => 'Mzazi, malipo ya TZS {amount} kwa ajili ya {student} (kumb. {reference}) hayakukubaliwa. {reason} {school}',
+            'reason'       => 'Sababu: {note}.',
+            'reason_call'  => 'Wasiliana na mhasibu {phone}.',
+            'reason_none'  => 'Wasiliana na mhasibu wa shule.',
+            'accountant_alert' => 'Malipo mapya ya tovuti: TZS {amount}, {student} ({adm}), {bank}, kumb. {reference}. Yahakiki kwenye ShulePRO.',
+            'balance'      => 'Mzazi, salio la ada ya {student} ({class}) ni TZS {balance}. {pay} {school}',
+            'balance_short' => 'Mzazi, salio la ada ya {student} ni TZS {balance}. {pay} {school}',
         ],
         'en' => [
             'absence'      => 'Hello {guardian}, {student} ({class}) was absent from school today, {date}. Please contact the school. {school}',
@@ -46,6 +67,13 @@ class ParentSms
             'receipt'      => 'Received TZS {amount} for {student}\'s {bill}. Balance: TZS {balance}. Receipt #{receipt}. Thank you. {school}',
             'fee_reminder' => 'Dear parent, reminder: {student}\'s {bill} balance of TZS {balance} is due on {due}. {school}',
             'fee_due'      => 'Dear parent, today is the last day to pay {student}\'s {bill}. Balance: TZS {balance}. {school}',
+            'not_accepted' => 'Dear parent, the payment of TZS {amount} for {student} (ref. {reference}) was not accepted. {reason} {school}',
+            'reason'       => 'Reason: {note}.',
+            'reason_call'  => 'Please call the accountant on {phone}.',
+            'reason_none'  => 'Please contact the school accountant.',
+            'accountant_alert' => 'New website payment: TZS {amount}, {student} ({adm}), {bank}, ref. {reference}. Please verify it in ShulePRO.',
+            'balance'      => 'Dear parent, the fee balance of {student} ({class}) is TZS {balance}. {pay} {school}',
+            'balance_short' => 'Dear parent, the fee balance of {student} is TZS {balance}. {pay} {school}',
         ],
     ];
 
@@ -56,9 +84,42 @@ class ParentSms
         return array_merge(self::DEFAULTS, $school->sms_settings ?? []);
     }
 
+    /** Whether a message is switched on for this school (default: the open school). */
+    public static function enabled(string $key, ?School $school = null): bool
+    {
+        $school ??= app()->bound('currentSchool') ? app('currentSchool') : null;
+
+        return $school && ! empty(self::settings($school)[$key]);
+    }
+
     public static function render(string $template, array $vars): string
     {
-        return trim(strtr($template, collect($vars)->mapWithKeys(fn ($v, $k) => ['{' . $k . '}' => (string) $v])->all()));
+        $text = strtr($template, collect($vars)->mapWithKeys(fn ($v, $k) => ['{' . $k . '}' => (string) $v])->all());
+
+        // An empty part (no payment line, no reason) leaves two spaces.
+        return trim(preg_replace('/ {2,}/', ' ', $text));
+    }
+
+    /**
+     * Characters outside the GSM alphabet (curly quotes, long dashes) make
+     * the whole text Unicode, where one SMS holds only 70 characters.
+     */
+    public static function clean(?string $text): string
+    {
+        return trim(strtr((string) $text, [
+            "\u{2018}" => "'", "\u{2019}" => "'", "\u{201C}" => '"', "\u{201D}" => '"',
+            "\u{2013}" => '-', "\u{2014}" => '-', "\u{2026}" => '...', "\u{00A0}" => ' ',
+        ]));
+    }
+
+    /** The first text that fits in one SMS, else the shortest one offered. */
+    public static function fit(array $variants): string
+    {
+        foreach ($variants as $text) {
+            if (mb_strlen($text) <= self::SMS_LENGTH) return $text;
+        }
+
+        return collect($variants)->sortBy(fn ($t) => mb_strlen($t))->first();
     }
 
     /** Sample messages for the settings page, using made-up names. */
@@ -74,7 +135,41 @@ class ParentSms
             'receipt'      => self::render($t['receipt'], $common + ['amount' => '380,000', 'bill' => 'School Fees - Term II', 'balance' => '0', 'receipt' => '00123']),
             'fee_reminder' => self::render($t['fee_reminder'], $common + ['bill' => 'School Fees - Term II', 'balance' => '150,000', 'due' => now()->addDays((int) $settings['reminder_days'])->format('d/m/Y')]),
             'fee_due'      => self::render($t['fee_due'], $common + ['bill' => 'School Fees - Term II', 'balance' => '150,000']),
+            'not_accepted' => self::render($t['not_accepted'], $common + ['amount' => '500,000', 'reference' => 'NMB7781234',
+                'reason' => self::render($t['reason'], ['note' => $settings['language'] === 'en' ? 'not found in the bank statement' : 'hayajaonekana benki'])]),
+            'accountant_alert' => self::render($t['accountant_alert'], $common + ['amount' => '500,000', 'adm' => '0123', 'bank' => 'NMB Bank', 'reference' => 'NMB7781234']),
+            'balance'      => self::render($t['balance'], $common + ['balance' => '1,185,000', 'pay' => self::clean($settings['pay_info'] ?? '')]),
         ];
+    }
+
+    /** "First Last", without middle names, to keep texts short. */
+    private static function shortName($person): string
+    {
+        return trim(($person->first_name ?? '') . ' ' . ($person->last_name ?? ''));
+    }
+
+    /** A staff member's phone: their account's, else their staff record's. */
+    public static function staffPhone(?User $user): ?string
+    {
+        if (! $user) return null;
+
+        return $user->phone ?: $user->staff()->value('phone');
+    }
+
+    /**
+     * Calls from the website's API have no school opened: open this one while
+     * the texts are sent, so the log rows belong to it.
+     */
+    private function asSchool(School $school, callable $send)
+    {
+        if (app()->bound('currentSchool')) return $send();
+
+        app()->instance('currentSchool', $school);
+        try {
+            return $send();
+        } finally {
+            app()->forgetInstance('currentSchool');
+        }
     }
 
     private static function signature(School $school, array $settings): string
@@ -189,6 +284,185 @@ class ParentSms
         ]);
 
         return $this->sms->sendSingle($guardian->phone, $msg, 'receipt', trim("{$guardian->first_name} {$guardian->last_name}"), $key)['sent'];
+    }
+
+    /**
+     * A payment a parent recorded on the school website that the bank's
+     * accountant did not accept (flagged): the parent is told, with the
+     * accountant's reason when one was given.
+     */
+    public function paymentNotAccepted(Payment $payment, ?string $reason = null): int
+    {
+        $school = $this->school();
+        if (! $school) return 0;
+        $s = self::settings($school);
+        $key = "not_accepted:{$payment->id}";
+        if (! $s['not_accepted'] || $payment->source !== FeeAccount::SOURCE_WEBSITE || $payment->applied || $this->alreadySent($key)) return 0;
+
+        $payment->loadMissing('student.guardian');
+        $student = $payment->student;
+        $guardian = $student?->guardian;
+        // The number the parent gave on the website, else the guardian's.
+        $phone = $payment->payer_phone ?: $guardian?->phone;
+        if (! $student || ! $phone) return 0;
+
+        $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+        $vars = [
+            'amount'    => self::money($payment->amount),
+            'student'   => self::shortName($student),
+            'reference' => Str::limit(self::clean($payment->reference), 20, ''),
+            'school'    => self::signature($school, $s),
+        ];
+        $accountantPhone = self::staffPhone(User::find($payment->verified_by));
+        $fallback = $accountantPhone
+            ? self::render($t['reason_call'], ['phone' => $accountantPhone])
+            : $t['reason_none'];
+
+        $variants = [];
+        $note = rtrim(self::clean($reason), " .!?");
+        if ($note !== '') {
+            $variants[] = self::render($t['not_accepted'], $vars + ['reason' => self::render($t['reason'], ['note' => $note])]);
+            // A long reason is shortened to what one SMS can hold.
+            $room = self::SMS_LENGTH - mb_strlen(self::render($t['not_accepted'], $vars + ['reason' => self::render($t['reason'], ['note' => ''])]));
+            if ($room >= 15) {
+                $variants[] = self::render($t['not_accepted'], $vars + ['reason' => self::render($t['reason'], ['note' => rtrim(mb_substr($note, 0, $room - 3)) . '..'])]);
+            }
+        }
+        $variants[] = self::render($t['not_accepted'], $vars + ['reason' => $fallback]);
+        $variants[] = self::render($t['not_accepted'], ['student' => trim($student->first_name)] + $vars + ['reason' => $t['reason_none']]);
+
+        return $this->sms->sendSingle($phone, self::fit($variants), 'not_accepted', $guardian ? self::shortName($guardian) : $payment->payer_name, $key)['sent'];
+    }
+
+    /**
+     * The accountant(s) of the bank a parent says they paid through, with a
+     * phone on their account or staff record. When that bank has nobody with
+     * a phone, one treasurer gets it.
+     *
+     * @return Collection<int, array{phone:string, name:string}>
+     */
+    public static function bankAccountants(?string $bank): Collection
+    {
+        $people = $bank
+            ? User::where('fee_bank', $bank)->with('staff')->get()
+            : collect();
+        $withPhone = fn (Collection $users) => $users
+            ->map(fn (User $u) => ['phone' => self::staffPhone($u), 'name' => trim($u->name ?: self::shortName($u))])
+            ->filter(fn ($r) => app(SmsService::class)->normalizePhone($r['phone']))
+            ->unique('phone')->values();
+
+        $found = $withPhone($people);
+        if ($found->isEmpty()) {
+            $treasurers = User::whereHas('roles', fn ($q) => $q->whereIn('name', ['treasurer', 'chief-accountant']))->with('staff')->get();
+            $found = $withPhone($treasurers)->take(1);
+        }
+
+        return $found;
+    }
+
+    /** A parent recorded a payment on the school website: tell the bank's accountant. */
+    public function websitePaymentAlert(School $school, Payment $payment): int
+    {
+        $s = self::settings($school);
+        if (! $s['accountant_alert']) return 0;
+
+        return $this->asSchool($school, function () use ($s, $payment) {
+            $key = "accountant_alert:{$payment->id}";
+            if ($this->alreadySent($key)) return 0;
+
+            $recipients = self::bankAccountants($payment->bank);
+            if ($recipients->isEmpty()) return 0;
+
+            $payment->loadMissing('student');
+            $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+            $vars = [
+                'amount'    => self::money($payment->amount),
+                'student'   => self::shortName($payment->student),
+                'adm'       => $payment->student?->admission_no,
+                'bank'      => FeeBanks::name($payment->bank) ?? Str::limit(self::clean($payment->payment_method), 20, ''),
+                'reference' => Str::limit(self::clean($payment->reference), 20, ''),
+            ];
+            $msg = self::fit([
+                self::render($t['accountant_alert'], $vars),
+                self::render($t['accountant_alert'], ['student' => trim($payment->student?->first_name)] + $vars),
+            ]);
+
+            return $this->sms->sendBulk($recipients->all(), $msg, 'accountant_alert', $key)['sent'];
+        });
+    }
+
+    /**
+     * Each student's whole fee balance (every bill, credits and debts from
+     * earlier years included), for students who owe and have a guardian
+     * phone. Used by SMS → Fee Balances to count and to send.
+     *
+     * @return Collection<int, array{student:Student, phone:string, balance:float, message:string}>
+     */
+    public static function balanceMessages(School $school, Collection $students, ?string $payInfo = null): Collection
+    {
+        $s = self::settings($school);
+        $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+        $balances = StudentBill::withoutGlobalScope('school')
+            ->whereIn('student_id', $students->pluck('id'))
+            ->groupBy('student_id')
+            ->selectRaw('student_id, SUM(balance) as balance')
+            ->pluck('balance', 'student_id');
+        $sms = app(SmsService::class);
+        $pay = self::clean($payInfo ?? $s['pay_info']);
+
+        return $students
+            ->map(function (Student $student) use ($balances, $sms, $t, $pay, $school, $s) {
+                $balance = (float) ($balances[$student->id] ?? 0);
+                $phone = $student->guardian?->phone;
+                if ($balance <= 0 || ! $sms->normalizePhone($phone)) return null;
+
+                $vars = [
+                    'student' => self::shortName($student),
+                    'class'   => $student->class?->name ?? $student->schoolClass?->name,
+                    'balance' => self::money($balance),
+                    'pay'     => $pay,
+                    'school'  => self::signature($school, $s),
+                ];
+
+                return [
+                    'student' => $student,
+                    'phone'   => $phone,
+                    'balance' => $balance,
+                    'message' => self::fit([
+                        self::render($t['balance'], $vars),
+                        self::render($t['balance_short'], $vars),
+                        self::render($t['balance_short'], ['student' => trim($student->first_name)] + $vars),
+                    ]),
+                ];
+            })
+            ->filter()->values();
+    }
+
+    /**
+     * Text each parent their child's fee balance, once a day at most: when a
+     * run is cut short, sending again reaches only the parents not yet texted.
+     *
+     * @return array{sent:int, skipped:int}
+     */
+    public function balances(School $school, Collection $students, ?string $payInfo = null): array
+    {
+        if (function_exists('set_time_limit')) @set_time_limit(0);
+        ignore_user_abort(true);
+
+        return $this->asSchool($school, function () use ($school, $students, $payInfo) {
+            $sent = $skipped = 0;
+            foreach (self::balanceMessages($school, $students, $payInfo) as $row) {
+                $key = 'balance:' . $row['student']->id . ':' . now()->toDateString();
+                if ($this->alreadySent($key)) {
+                    $skipped++;
+                    continue;
+                }
+                $guardian = $row['student']->guardian;
+                $sent += $this->sms->sendSingle($row['phone'], $row['message'], 'balance', $guardian ? self::shortName($guardian) : null, $key)['sent'];
+            }
+
+            return ['sent' => $sent, 'skipped' => $skipped];
+        });
     }
 
     /**

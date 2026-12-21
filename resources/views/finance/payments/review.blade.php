@@ -14,7 +14,20 @@
         <div class="card-header">
             <h3 class="card-title">
                 <i class="fas fa-check-double mr-2"></i> Pending &amp; Flagged Payments
+                @if($myBank) <span class="badge badge-info ml-2">{{ $banks[$myBank] }} only</span> @endif
             </h3>
+            @unless($myBank)
+                <form method="GET" class="form-inline float-right">
+                    <select name="bank" class="form-control form-control-sm mr-2">
+                        <option value="">All banks</option>
+                        @foreach($banks as $code => $bankName)
+                            <option value="{{ $code }}" {{ request('bank') === $code ? 'selected' : '' }}>{{ $bankName }}</option>
+                        @endforeach
+                        <option value="none" {{ request('bank') === 'none' ? 'selected' : '' }}>No bank</option>
+                    </select>
+                    <button class="btn btn-sm btn-secondary">Filter</button>
+                </form>
+            @endunless
         </div>
         <div class="card-body">
             @if(session('success'))
@@ -40,6 +53,7 @@
                                 <th>Class</th>
                                 <th>Bill</th>
                                 <th>Amount (TZS)</th>
+                                <th>Bank</th>
                                 <th>Method</th>
                                 <th>Reference</th>
                                 <th>Status</th>
@@ -71,6 +85,7 @@
                                     @endif
                                 </td>
                                 <td>{{ number_format($payment->amount, 2) }}</td>
+                                <td>{{ \App\Support\FeeBanks::name($payment->bank) ?? '—' }}</td>
                                 <td>{{ $payment->payment_method ?? '—' }}</td>
                                 <td>{{ $payment->reference ?? '—' }}</td>
                                 <td>

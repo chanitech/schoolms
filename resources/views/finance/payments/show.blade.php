@@ -12,6 +12,7 @@
         <h5><strong>Student:</strong> {{ $payment->studentBill->student->name ?? '-' }}</h5>
         <p><strong>Bill:</strong> {{ $payment->studentBill->bill->title ?? $payment->studentBill->notes ?? '-' }}</p>
         <p><strong>Amount:</strong> TZS {{ number_format($payment->amount, 2) }}</p>
+        <p><strong>Bank:</strong> {{ \App\Support\FeeBanks::name($payment->bank) ?? '-' }}</p>
         <p><strong>Method:</strong> {{ $payment->payment_method ?? '-' }}</p>
         <p><strong>Reference:</strong> {{ $payment->reference ?? '-' }}</p>
         <p><strong>Date:</strong> {{ \Carbon\Carbon::parse($payment->payment_date)->format('d M Y H:i') }}</p>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Payment;
 use App\Models\Budget;
 use App\Models\Invoice;
 use App\Models\Loan;
@@ -59,6 +60,17 @@ class InjectMenuBadges
 
         if ($user->can('view pending approvals')) {
             $counts['finance.budgets.pending'] = Budget::where('status', 'pending')->where('current_step', 'do')->count();
+        }
+
+        if ($user->can('verify payments')) {
+            // Mirrors PaymentController::pendingReview(): a bank's accountant
+            // counts their bank's payments, the treasurer's office all of them.
+            $pending = Payment::whereIn('status', ['pending', 'flagged']);
+            if ($bank = \App\Support\FeeBanks::of($user)) {
+                $counts['finance.payments.review'] = $pending->where('bank', $bank)->count();
+            } elseif ($user->can('view finance dashboard')) {
+                $counts['finance.payments.review'] = $pending->count();
+            }
         }
 
         if ($user->can('approve invoices')) {

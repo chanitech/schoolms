@@ -32,7 +32,8 @@ class StaffController extends Controller
     {
         $departments = Department::all();
         $roles = Role::all();
-        return view('staff.create', compact('departments', 'roles'));
+        $banks = \App\Support\FeeBanks::all();
+        return view('staff.create', compact('departments', 'roles', 'banks'));
     }
 
     // Store new staff
@@ -50,6 +51,7 @@ class StaffController extends Controller
             'photo'         => 'nullable|image|max:2048',
             'roles'         => 'required|array',
             'roles.*'       => 'exists:roles,name',
+            'fee_bank'      => ['nullable', Rule::in(\App\Support\FeeBanks::codes())],
             'basic_salary'  => 'required|numeric|min:0',
             'hire_date'     => 'required|date|before_or_equal:today',
             'biometric_id'  => ['nullable', 'string', 'max:50', Rule::unique('staff', 'biometric_id')->where('school_id', $schoolId)],
@@ -64,6 +66,7 @@ class StaffController extends Controller
             'name'       => $request->first_name . ' ' . $request->last_name,
             'email'      => $request->email,
             'password'   => Hash::make($request->phone),
+            'fee_bank'   => $request->input('fee_bank') ?: null,
         ]);
 
         // Assign roles to user
@@ -110,7 +113,9 @@ class StaffController extends Controller
         // Get the user's current role names as an array (for checkboxes)
         $userRoles = $staff->user ? $staff->user->roles->pluck('name')->toArray() : [];
         
-        return view('staff.edit', compact('staff', 'departments', 'roles', 'userRoles'));
+        $banks = \App\Support\FeeBanks::all();
+
+        return view('staff.edit', compact('staff', 'departments', 'roles', 'userRoles', 'banks'));
     }
 
     // Update staff
@@ -126,6 +131,7 @@ class StaffController extends Controller
             'photo'         => 'nullable|image|max:2048',
             'roles'         => 'required|array',
             'roles.*'       => 'exists:roles,name',
+            'fee_bank'      => ['nullable', Rule::in(\App\Support\FeeBanks::codes())],
             'basic_salary'  => 'required|numeric|min:0',
             'hire_date'     => 'required|date|before_or_equal:today',
             'biometric_id'  => ['nullable', 'string', 'max:50', Rule::unique('staff', 'biometric_id')->where('school_id', $staff->school_id)->ignore($staff->id)],
@@ -138,6 +144,7 @@ class StaffController extends Controller
                 'last_name'  => $request->last_name,
                 'name'       => $request->first_name . ' ' . $request->last_name,
                 'email'      => $request->email,
+                'fee_bank'   => $request->input('fee_bank') ?: null,
             ]);
 
             // Sync roles

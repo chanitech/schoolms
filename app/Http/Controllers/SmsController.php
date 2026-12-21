@@ -6,6 +6,7 @@ use App\Models\Guardian;
 use App\Models\SchoolClass;
 use App\Models\SmsLog;
 use App\Models\Staff;
+use App\Models\Student;
 use App\Services\ParentSms;
 use App\Services\SmsService;
 use Illuminate\Http\Request;
@@ -73,7 +74,7 @@ class SmsController extends Controller
         $settings = ParentSms::settings($school);
         $previews = ParentSms::previews($school, $settings);
         $configured = $this->sms->isConfigured();
-        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder'])
+        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert'])
             ->where('created_at', '>=', now()->subDays(30))->where('status', 'sent')
             ->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category');
 
@@ -89,22 +90,102 @@ class SmsController extends Controller
             'language'      => 'required|in:sw,en',
             'reminder_days' => 'required|integer|in:1,2,3,5,7,14',
             'signature'     => 'nullable|string|max:30',
+            // Beem sender names: up to 11 letters or digits.
+            'sender_id'     => ['nullable', 'string', 'max:11', 'regex:/^[A-Za-z0-9 ]+$/'],
+        ], [
+            'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
         ]);
 
         abort_unless(app()->bound('currentSchool'), 404, 'Open a school first.');
         $school = app('currentSchool');
+        $old = ParentSms::settings($school);
         $school->sms_settings = [
             'absence'       => $request->boolean('absence'),
             'results'       => $request->boolean('results'),
             'receipt'       => $request->boolean('receipt'),
             'fee_reminder'  => $request->boolean('fee_reminder'),
+            'not_accepted'  => $request->boolean('not_accepted'),
+            'accountant_alert' => $request->boolean('accountant_alert'),
             'language'      => $data['language'],
             'reminder_days' => (int) $data['reminder_days'],
             'signature'     => $data['signature'] ?: null,
+            'sender_id'     => trim((string) ($data['sender_id'] ?? '')) ?: null,
+            'pay_info'      => $old['pay_info'],
         ];
         $school->save();
 
         return redirect()->route('sms.automatic')->with('success', 'Automatic SMS settings saved.');
+    }
+
+    /** Students whose fee balance SMS can be sent: one class, or every class. */
+    private function balanceStudents(?string $classId)
+    {
+        return Student::with(['guardian', 'class'])
+            ->where('status', 'active')
+            ->when($classId && $classId !== 'all', fn ($q) => $q->where('class_id', $classId))
+            ->orderBy('admission_no')
+            ->get();
+    }
+
+    /** SMS → Fee Balances: text each parent their child's whole fee balance. */
+    public function balances(Request $request)
+    {
+        abort_unless(app()->bound('currentSchool'), 404, 'Open a school first.');
+        $school = app('currentSchool');
+        $settings = ParentSms::settings($school);
+        $classes = SchoolClass::orderBy('name')->get(['id', 'name']);
+        $classId = $request->query('class_id');
+        $payInfo = $request->has('pay_info') ? (string) $request->query('pay_info') : $settings['pay_info'];
+
+        $summary = null;
+        if ($classId) {
+            $students = $this->balanceStudents($classId);
+            $rows = ParentSms::balanceMessages($school, $students, $payInfo);
+            $owing = $students->count() - $rows->count();
+            $sentToday = SmsLog::where('category', 'balance')->where('status', 'sent')
+                ->whereIn('dedupe_key', $rows->map(fn ($r) => 'balance:' . $r['student']->id . ':' . now()->toDateString()))
+                ->count();
+            $summary = [
+                'students'   => $students->count(),
+                'recipients' => $rows->count(),
+                'others'     => $owing,
+                'sent_today' => $sentToday,
+                'total'      => $rows->sum('balance'),
+                'samples'    => $rows->take(3)->pluck('message'),
+                'longest'    => $rows->max(fn ($r) => mb_strlen($r['message'])) ?? 0,
+            ];
+        }
+        $configured = $this->sms->isConfigured();
+
+        return view('sms.balances', compact('school', 'settings', 'classes', 'classId', 'payInfo', 'summary', 'configured'));
+    }
+
+    public function sendBalances(Request $request)
+    {
+        abort_unless(app()->bound('currentSchool'), 404, 'Open a school first.');
+        $data = $request->validate([
+            'class_id' => 'required|string',
+            'pay_info' => 'nullable|string|max:60',
+        ]);
+        abort_unless($data['class_id'] === 'all' || SchoolClass::whereKey($data['class_id'])->exists(), 404);
+
+        $school = app('currentSchool');
+        $payInfo = trim((string) ($data['pay_info'] ?? '')) ?: null;
+        // Remember the payment line for next time.
+        $school->sms_settings = array_merge(ParentSms::settings($school), ['pay_info' => $payInfo]);
+        $school->save();
+
+        $students = $this->balanceStudents($data['class_id']);
+        $count = ParentSms::balanceMessages($school, $students, $payInfo)->count();
+        if ($count === 0) {
+            return back()->with('error', 'No parent to text: nobody in this class owes, or their guardians have no valid phone number.');
+        }
+
+        ParentSms::afterResponse(fn (ParentSms $sms) => $sms->balances($school, $students, $payInfo));
+
+        return redirect()->route('sms.balances', ['class_id' => $data['class_id']])->with('success',
+            "Sending the fee balance to {$count} parent(s). They appear under Sent Messages within a few minutes. "
+            . 'If some did not go out, press Send again: parents already texted today are skipped.');
     }
 
     public function index(Request $request)
