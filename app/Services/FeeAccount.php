@@ -219,4 +219,52 @@ class FeeAccount
             return $rows;
         });
     }
+
+    /** The website payment a row belongs to: itself, or the one named in "(Part of website payment #N)". */
+    public static function originId(Payment $payment): int
+    {
+        return preg_match('/\(Part of website payment #(\d+)\)/', (string) $payment->note, $m) ? (int) $m[1] : $payment->id;
+    }
+
+    /**
+     * Undo applyWebsitePayment(): take the money off every bill it was put on,
+     * join the parts back into the original payment and make it pending
+     * again, so an accountant can verify it against the bills as they are now.
+     */
+    public static function unapplyWebsitePayment(Payment $payment): Payment
+    {
+        return DB::transaction(function () use ($payment) {
+            $originId = self::originId($payment);
+            $rows = Payment::withoutGlobalScope('school')
+                ->where('source', self::SOURCE_WEBSITE)
+                ->where(fn ($q) => $q->where('id', $originId)->orWhere('note', 'like', "%(Part of website payment #{$originId})"))
+                ->lockForUpdate()
+                ->get();
+            $origin = $rows->firstWhere('id', $originId);
+            if (! $origin) {
+                return $payment;
+            }
+
+            foreach ($rows->where('applied', true) as $row) {
+                $bill = $row->student_bill_id
+                    ? StudentBill::withoutGlobalScope('school')->lockForUpdate()->find($row->student_bill_id)
+                    : null;
+                if ($bill) {
+                    $bill->amount_paid = (float) $bill->amount_paid - (float) $row->amount;
+                    self::refresh($bill);
+                }
+            }
+
+            $origin->forceFill([
+                'amount' => round((float) $rows->sum('amount'), 2),
+                'student_bill_id' => null,
+                'applied' => false,
+                'status' => 'pending',
+                'verified_by' => null,
+            ])->save();
+            Payment::withoutGlobalScope('school')->whereIn('id', $rows->pluck('id')->reject(fn ($id) => $id === $originId))->delete();
+
+            return $origin;
+        });
+    }
 }
