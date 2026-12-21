@@ -27,7 +27,10 @@ class FeeAccount
     private static function bills(Student $student): Collection
     {
         return StudentBill::withoutGlobalScope('school')
-            ->with(['bill' => fn ($q) => $q->withoutGlobalScope('school')])
+            ->with([
+                'bill' => fn ($q) => $q->withoutGlobalScope('school'),
+                'bill.academicSession' => fn ($q) => $q->withoutGlobalScope('school')->withTrashed(),
+            ])
             ->where('student_id', $student->id)
             ->get()
             ->sortBy(fn (StudentBill $b) => [
@@ -68,6 +71,9 @@ class FeeAccount
                 'id' => $b->id,
                 'title' => self::label($b),
                 'carried_from_year' => $b->carried_from_year,
+                // The class bill's academic year (its session's name), so the
+                // website can tell this year's fees from older bills.
+                'academic_year' => $b->bill?->academicSession?->name,
                 'total' => (float) $b->total_amount,
                 'paid' => (float) $b->amount_paid,
                 'balance' => (float) $b->balance,

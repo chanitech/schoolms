@@ -43,6 +43,19 @@
             </div>
 
             <div class="form-group mb-3">
+                <label for="academic_session_id">Academic year</label>
+                <select name="academic_session_id" id="academic_session_id" class="form-control" required>
+                    <option value="">Select academic year</option>
+                    @foreach($sessions as $session)
+                        <option value="{{ $session->id }}" {{ (string) old('academic_session_id', $defaultSessionId) === (string) $session->id ? 'selected' : '' }}>
+                            {{ $session->name }}{{ $session->is_current ? ' (current)' : '' }}
+                        </option>
+                    @endforeach
+                </select>
+                <small class="form-text text-muted">The year these fees are for. Next year's bills can be made before it starts.</small>
+            </div>
+
+            <div class="form-group mb-3">
                 <label for="class_id">Class</label>
                 <select name="class_id" class="form-control" required>
                     <option value="">Select Class</option>
@@ -52,6 +65,7 @@
                         </option>
                     @endforeach
                 </select>
+                <small class="form-text text-muted">The bill is given to the students in this class now. Students added to the class later do not get it, so add a class's students before billing it.</small>
             </div>
 
             <button type="submit" class="btn btn-primary">Create Bill</button>

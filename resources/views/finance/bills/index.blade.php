@@ -18,24 +18,48 @@
             <div class="alert alert-success">{{ session('success') }}</div>
         @endif
 
+        <form method="GET" class="row g-2 mb-3">
+            <div class="col-md-4">
+                <select name="academic_session_id" class="form-control">
+                    <option value="">All academic years</option>
+                    @foreach($sessions as $session)
+                        <option value="{{ $session->id }}" {{ (string) request('academic_session_id') === (string) $session->id ? 'selected' : '' }}>{{ $session->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-4">
+                <select name="class_id" class="form-control">
+                    <option value="">All classes</option>
+                    @foreach($classes as $class)
+                        <option value="{{ $class->id }}" {{ (string) request('class_id') === (string) $class->id ? 'selected' : '' }}>{{ $class->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-4">
+                <button class="btn btn-secondary">Filter</button>
+            </div>
+        </form>
+
         <table class="table table-bordered table-striped">
             <thead>
                 <tr>
                     <th>Title</th>
+                    <th>Academic year</th>
                     <th>Class</th>
                     <th>Amount</th>
-                    <th>Status</th>
+                    <th>Students</th>
                     <th>Due Date</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
-                @foreach($bills as $bill)
+                @forelse($bills as $bill)
                     <tr>
                         <td>{{ $bill->title }}</td>
+                        <td>{!! $bill->academicSession ? e($bill->academicSession->name) : '<span class="text-danger">Not set: edit the bill</span>' !!}</td>
                         <td>{{ $bill->schoolClass?->name ?? 'N/A' }}</td>
                         <td>{{ number_format($bill->amount, 2) }}</td>
-                        <td>{{ $bill->status }}</td>
+                        <td>{{ $bill->student_bills_count }}</td>
                         <td>{{ $bill->due_date?->format('Y-m-d') ?? '-' }}</td>
                         <td>
                             <a href="{{ route('finance.bills.show', $bill->id) }}" class="btn btn-sm btn-info">View</a>
@@ -51,7 +75,9 @@
                             @endcan
                         </td>
                     </tr>
-                @endforeach
+                @empty
+                    <tr><td colspan="7" class="text-center text-muted">No bills.</td></tr>
+                @endforelse
             </tbody>
         </table>
 
