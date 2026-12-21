@@ -232,14 +232,20 @@ class StudentController extends Controller
 
             $successCount = $import->getSuccessCount();
             $errors       = $import->getErrors();
+            $guardians    = $import->guardians();
 
-            if ($successCount == 0 && count($errors) > 0) {
-                return back()->with('error', 'Import failed. ' . implode(', ', array_slice($errors, 0, 5)));
-            } elseif (count($errors) > 0) {
-                return back()->with('warning', "Imported $successCount students. Issues: " . implode(', ', array_slice($errors, 0, 3)));
+            $summary = "Imported $successCount students.";
+            if ($guardians['linked'] + $guardians['created'] > 0) {
+                $summary .= " Guardians: {$guardians['linked']} linked to an existing guardian with the same number, {$guardians['created']} new.";
             }
 
-            return back()->with('success', "Successfully imported $successCount students.");
+            if ($successCount == 0 && count($errors) > 0) {
+                return back()->with('error', 'Import failed. ' . implode('. ', array_slice($errors, 0, 10)));
+            } elseif (count($errors) > 0) {
+                return back()->with('warning', "$summary Not imported: " . implode('. ', array_slice($errors, 0, 10)));
+            }
+
+            return back()->with('success', $summary);
         } catch (\Exception $e) {
             Log::error('Student import error: ' . $e->getMessage());
             return back()->with('error', 'System error: ' . $e->getMessage());

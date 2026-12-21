@@ -284,16 +284,7 @@
                     <button type="button" class="close" data-dismiss="modal">&times;</button>
                 </div>
                 <div class="modal-body">
-                    <div class="alert alert-info">
-                        <strong>Excel Format Required:</strong>
-                        <ul class="mb-0">
-                            <li>Columns: <code>admission_no</code>, <code>first_name</code>, <code>last_name</code>, <code>gender</code>, <code>date_of_birth</code>, <code>guardian_id</code>, <code>class_id</code>, <code>dormitory_id</code>, <code>academic_session_id</code>, <code>photo</code>.</li>
-                            <li>Only <strong>admission_no, first_name, last_name</strong> are required – others can be empty.</li>
-                            <li>Gender must be <code>male</code> or <code>female</code>.</li>
-                            <li>Date of birth format: <code>YYYY-MM-DD</code>.</li>
-                            <li>IDs (guardian, class, dormitory, session) must exist in the database.</li>
-                        </ul>
-                    </div>
+                    @include('students.partials.import_help')
                     <div class="form-group">
                         <label for="excel_file">Choose Excel File (.xlsx, .xls)</label>
                         <input type="file" name="excel_file" class="form-control" accept=".xlsx, .xls" required>
