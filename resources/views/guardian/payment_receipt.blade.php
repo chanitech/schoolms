@@ -69,7 +69,7 @@
                 <table class="table table-bordered table-sm">
                     <tr>
                         <th>Bill</th>
-                        <td>{{ $payment->studentBill->bill->title ?? 'N/A' }}</td>
+                        <td>{{ $payment->studentBill->bill->title ?? $payment->studentBill->notes ?? 'N/A' }}</td>
                     </tr>
                     <tr>
                         <th>Amount Paid</th>

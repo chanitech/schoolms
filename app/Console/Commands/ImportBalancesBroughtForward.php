@@ -52,6 +52,15 @@ class ImportBalancesBroughtForward extends Command
         foreach ($report['bad_rows'] as $line) {
             $this->warn($line);
         }
+        if ($g = $report['guardians'] ?? null) {
+            $this->line("Guardians: {$g['already']} already linked, {$g['to_existing']} to an existing guardian, {$g['to_new']} to {$g['created']} new guardian(s), {$g['no_phone']} without a number.");
+            foreach ($g['moved'] as $line) {
+                $this->warn("Guardian moved: {$line}");
+            }
+            foreach ($g['kept'] as $line) {
+                $this->warn("Guardian kept: {$line}");
+            }
+        }
         foreach ($report['other_bills'] as $line) {
             $this->warn("Check: {$line} The brought-forward balance should already include them.");
         }

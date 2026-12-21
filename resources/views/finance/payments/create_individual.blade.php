@@ -34,7 +34,7 @@
             </tr>
             <tr>
                 <th>Bill</th>
-                <td>{{ $studentBill->bill->title ?? 'Unnamed Bill' }}</td>
+                <td>{{ $studentBill->bill->title ?? $studentBill->notes ?? 'Unnamed Bill' }}</td>
             </tr>
             <tr>
                 <th>Total Amount</th>

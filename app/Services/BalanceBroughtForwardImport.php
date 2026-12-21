@@ -94,7 +94,8 @@ class BalanceBroughtForwardImport
 
     /**
      * @return array{students: int, debts: int, credits: int, paid_up: int, debt_total: float, credit_total: float,
-     *               not_found: array<int, string>, bad_rows: array<int, string>, other_bills: array<int, string>, saved: bool}
+     *               not_found: array<int, string>, bad_rows: array<int, string>, other_bills: array<int, string>, saved: bool,
+     *               guardians: array<string, mixed>}
      */
     public static function run(School $school, int $year, array $rows, bool $save = true): array
     {
@@ -102,6 +103,8 @@ class BalanceBroughtForwardImport
             'debt_total' => 0.0, 'credit_total' => 0.0, 'not_found' => [], 'bad_rows' => [], 'other_bills' => [], 'saved' => $save];
 
         $work = function () use ($school, $year, $rows, $save, &$report) {
+            // The sheet's phone numbers also link each student to a guardian (see GuardianLinker).
+            $guardians = new GuardianLinker($school, $save);
             foreach ($rows as $i => $row) {
                 $line = $i + 2;   // spreadsheet row number (the header is row 1)
                 $label = trim(($row['admission_no'] ?? '').' '.($row['name'] ?? ''));
@@ -142,6 +145,9 @@ class BalanceBroughtForwardImport
                     $report['paid_up']++;
                 }
 
+                $phones = self::phones($row['phones'] ?? '');
+                $guardians->link($student, $phones, "Row {$line} ({$label})");
+
                 if (! $save) {
                     continue;
                 }
@@ -149,7 +155,6 @@ class BalanceBroughtForwardImport
                 if (($row['account_code'] ?? '') !== '') {
                     $student->account_code = $row['account_code'];
                 }
-                $phones = self::phones($row['phones'] ?? '');
                 if ($phones) {
                     $student->billing_phones = array_values(array_unique(array_merge((array) $student->billing_phones, $phones)));
                 }
@@ -157,6 +162,8 @@ class BalanceBroughtForwardImport
 
                 FeeAccount::setBroughtForward($student, $year, $balance);
             }
+
+            $report['guardians'] = $guardians->report();
         };
 
         $save ? DB::transaction($work) : $work();

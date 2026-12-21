@@ -7,6 +7,7 @@ use App\Models\Guardian;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\GuardianLinker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -74,7 +75,22 @@ class GuardianRegistrationController extends Controller
             $user->assignRole('guardian');
         }
 
-        $guardian = Guardian::withoutSchoolScope()->where('user_id', $user->id)->first();
+        $guardian = Guardian::withoutSchoolScope()->where('user_id', $user->id)->first()
+            ?? $this->guardianWithoutLogin($school, $phone);
+
+        if ($guardian && ! $guardian->user_id) {
+            // A guardian made by staff or from the fees sheet with this number:
+            // give it the parent's login instead of making a second guardian.
+            $guardian->user_id = $user->id;
+            if (GuardianLinker::isPlaceholder($guardian)) {
+                $guardian->first_name = $firstName;
+                $guardian->last_name = $lastName;
+            }
+            if (! $guardian->email && ! empty($validated['email'])) {
+                $guardian->email = $validated['email'];
+            }
+            $guardian->save();
+        }
 
         if (! $guardian) {
             $guardian = Guardian::create([
@@ -109,6 +125,22 @@ class GuardianRegistrationController extends Controller
                 ? 'Guardian account created and linked to the student.'
                 : 'Existing guardian account linked to the student.',
         ]);
+    }
+
+    /** A guardian of this school with the same number (last nine digits) and no parent login yet. */
+    private function guardianWithoutLogin(School $school, string $phone): ?Guardian
+    {
+        $key = Student::phoneKey($phone);
+        if ($key === null) {
+            return null;
+        }
+
+        return Guardian::withoutSchoolScope()
+            ->where('school_id', $school->id)
+            ->whereNull('user_id')
+            ->orderBy('id')
+            ->get()
+            ->first(fn (Guardian $g) => Student::phoneKey($g->phone) === $key);
     }
 
     private function splitName(string $fullName): array

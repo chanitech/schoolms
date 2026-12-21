@@ -16,6 +16,33 @@
             {{ $report['credits'] }} have credit of TZS {{ number_format($report['credit_total']) }};
             {{ $report['paid_up'] }} are paid up.
         </div>
+        @if(! empty($report['guardians']))
+            @php($g = $report['guardians'])
+            <div class="alert alert-light border">
+                <strong>Guardians (from the sheet's phone numbers):</strong>
+                {{ $g['already'] }} students already linked to a guardian with one of their numbers;
+                {{ $g['to_existing'] }} {{ $report['saved'] ? 'linked' : 'to link' }} to an existing guardian;
+                {{ $g['to_new'] }} {{ $report['saved'] ? 'linked' : 'to link' }} to {{ $g['created'] }} new guardian(s), brothers and sisters on one number sharing one;
+                {{ $g['no_phone'] }} with no number in the file, left as they are.
+                New guardians are named "Mzazi wa &lt;student&gt;" until the parent registers on the school website.
+                @if($g['moved'])
+                    <div class="mt-2"><strong>{{ $report['saved'] ? 'Moved' : 'Will move' }} from a guardian with another number:</strong></div>
+                    <ul class="mb-0">
+                        @foreach($g['moved'] as $line)
+                            <li>{{ $line }}</li>
+                        @endforeach
+                    </ul>
+                @endif
+                @if($g['kept'])
+                    <div class="mt-2"><strong>Kept with their guardian (parent login, another number):</strong></div>
+                    <ul class="mb-0">
+                        @foreach($g['kept'] as $line)
+                            <li>{{ $line }}</li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+        @endif
         @if(! empty($report['other_bills']))
             <div class="alert alert-warning">
                 <strong>Check these students:</strong> they already have other bills with a balance in ShulePRO.
@@ -53,7 +80,7 @@
                         <li><code>admission_no</code>: the ShulePRO admission number</li>
                         <li><code>balance</code>: positive if the student owes the school, negative for credit (paid in advance), 0 if paid up</li>
                         <li><code>account_code</code>: the student's code in the accounting system (optional)</li>
-                        <li><code>phones</code>: parent phone numbers, separated by <code>/</code> (optional). Parents give one of these, the student's or the guardian's phone, to open the fees on the school website.</li>
+                        <li><code>phones</code>: parent phone numbers, separated by <code>/</code> (optional). Parents give one of these, the student's or the guardian's phone, to open the fees on the school website. The first number also links the student to a guardian: an existing guardian with one of these numbers, or a new one (brothers and sisters on one number share one guardian).</li>
                     </ul>
                     <p class="text-muted">Each student gets one "Balance brought forward" bill for the year. A credit is a negative bill, so it lowers the new year's balance without counting as money received. Importing again replaces the totals and never adds twice.</p>
 

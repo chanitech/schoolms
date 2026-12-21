@@ -132,7 +132,7 @@
                                     <tbody>
                                         @foreach($student->studentBills->take(5) as $studentBill)
                                             <tr>
-                                                <td>{{ $studentBill->bill->title ?? 'N/A' }}</td>
+                                                <td>{{ \App\Services\FeeAccount::label($studentBill) }}</td>
                                                 <td>{{ number_format($studentBill->total_amount, 2) }}</td>
                                                 <td>{{ number_format($studentBill->amount_paid, 2) }}</td>
                                                 <td>{{ $studentBill->due_date ? $studentBill->due_date->format('d M Y') : 'N/A' }}</td>
