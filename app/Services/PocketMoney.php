@@ -46,6 +46,8 @@ class PocketMoney
             'balance' => self::balance($student->id),
             'movements' => self::movements($student->id),
             'requests' => $requests->map(fn ($r) => self::requestRow($r))->values()->all(),
+            // Pocket money can be put on the student's account (the bus and shop answer takes uses_pocket).
+            'on_account' => true,
         ];
     }
 

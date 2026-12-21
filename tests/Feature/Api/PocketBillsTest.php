@@ -92,7 +92,8 @@ class PocketBillsTest extends TestCase
             ->assertJsonPath('totals.balance', 150000)
             ->assertJsonPath('bills.1.category', 'pocket')
             ->assertJsonPath('bills.1.title', 'Pocket money 2027')
-            ->assertJsonPath('bills.1.academic_year', '2027');
+            ->assertJsonPath('bills.1.academic_year', '2027')
+            ->assertJsonPath('pocket.on_account', true);
 
         $this->choose(['uses_pocket' => true, 'pocket_amount' => 50000])->assertJsonPath('changes.pocket', 'unchanged');
         $this->choose(['uses_pocket' => true, 'pocket_amount' => 70000])->assertJsonPath('changes.pocket', 'updated')
