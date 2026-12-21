@@ -172,7 +172,8 @@ class YearEndPromotionTest extends TestCase
 
         $this->actingAs($this->staff(['create bills', 'view bills']))->post(route('finance.bills.store'), [
             'title' => 'School fees 2027 Term 1', 'amount' => 1000000, 'due_date' => '2027-01-10', 'class_id' => $this->forms[2]->id,
-        ])->assertSessionHas('success', 'Bill created and assigned to 2 students. 2 of them had credit: TZS 1,100,000 of it now pays this bill.');
+            'academic_session_id' => $this->year2027->id,
+        ])->assertSessionHas('success', 'Bill for 2027 created and assigned to 2 students. 2 of them had credit: TZS 1,100,000 of it now pays this bill.');
 
         // Form 2 now: the two moved up from Form 1, not last year's Form 2 (now Form 3).
         $bills = StudentBill::withoutGlobalScope('school')->whereNotNull('bill_id')->get()->keyBy('student_id');

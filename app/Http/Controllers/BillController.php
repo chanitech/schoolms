@@ -9,6 +9,8 @@ use App\Models\StudentBill;
 use App\Models\SchoolClass;
 use App\Models\AcademicSession;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class BillController extends Controller
 {
@@ -26,23 +28,19 @@ class BillController extends Controller
     public function index(Request $request)
     {
         $classes = SchoolClass::all();
-        $sessions = AcademicSession::all();
+        $sessions = AcademicSession::orderByDesc('start_date')->get();
 
-        $query = Bill::query();
+        $query = Bill::query()->with(['schoolClass', 'academicSession'])->withCount('studentBills');
 
-        // Filter by class
         if ($request->filled('class_id')) {
             $query->where('class_id', $request->class_id);
         }
 
-        // Filter by academic session (through students)
         if ($request->filled('academic_session_id')) {
-            $query->whereHas('studentBills.student', function ($q) use ($request) {
-                $q->where('academic_session_id', $request->academic_session_id);
-            });
+            $query->where('academic_session_id', $request->academic_session_id);
         }
 
-        $bills = $query->latest()->paginate(10)->withQueryString();
+        $bills = $query->latest()->paginate(20)->withQueryString();
 
         return view('finance.bills.index', compact('bills', 'classes', 'sessions'));
     }
@@ -53,7 +51,27 @@ class BillController extends Controller
     public function create()
     {
         $classes = SchoolClass::all();
-        return view('finance.bills.create', compact('classes'));
+        $sessions = AcademicSession::orderByDesc('start_date')->get();
+
+        // The newest session: next year's, once the school has added it.
+        $defaultSessionId = $sessions->first()?->id;
+
+        return view('finance.bills.create', compact('classes', 'sessions', 'defaultSessionId'));
+    }
+
+    /** Rules shared by create and edit; sessions and classes of this school only. */
+    private function rules(): array
+    {
+        $schoolId = app()->bound('currentSchool') ? app('currentSchool')->id : null;
+
+        return [
+            'title'               => 'required|string|max:255',
+            'description'         => 'nullable|string',
+            'amount'              => 'required|numeric|min:0',
+            'due_date'            => 'nullable|date',
+            'class_id'            => ['required', Rule::exists('school_classes', 'id')->where('school_id', $schoolId)],
+            'academic_session_id' => ['required', Rule::exists('academic_sessions', 'id')->where('school_id', $schoolId)->whereNull('deleted_at')],
+        ];
     }
 
     /**
@@ -61,25 +79,27 @@ class BillController extends Controller
      */
     public function store(Request $request)
     {
-        $validated = $request->validate([
-            'title'       => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'amount'      => 'required|numeric|min:0',
-            'due_date'    => 'nullable|date',
-            'class_id'    => 'required|exists:school_classes,id',
-        ]);
+        $validated = $request->validate($this->rules(), [], ['academic_session_id' => 'academic year', 'class_id' => 'class']);
 
-        // Create the bill
-        $bill = Bill::create([
-            'title'       => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'amount'      => $validated['amount'],
-            'due_date'    => $validated['due_date'] ?? null,
-            'class_id'    => $validated['class_id'],
-        ]);
-
-        // The class's students now (not those who left or graduated)
+        // A bill reaches the students in the class when it is made, and no one
+        // added later; a class with no students would get a bill nobody owes.
         $students = Student::where('class_id', $validated['class_id'])->where('status', 'active')->get();
+        if ($students->isEmpty()) {
+            $class = SchoolClass::find($validated['class_id']);
+
+            return back()->withInput()->withErrors([
+                'class_id' => ($class->name ?? 'This class').' has no students yet. Add its students first, then create the bill: a bill only reaches the students who are in the class when it is made.',
+            ]);
+        }
+
+        $bill = Bill::create([
+            'title'               => $validated['title'],
+            'description'         => $validated['description'] ?? null,
+            'amount'              => $validated['amount'],
+            'due_date'            => $validated['due_date'] ?? null,
+            'class_id'            => $validated['class_id'],
+            'academic_session_id' => $validated['academic_session_id'],
+        ]);
 
         // Prepare student bills for batch insert. insert() is a raw bulk
         // query — it doesn't fire Eloquent's `creating` event, so
@@ -113,7 +133,7 @@ class BillController extends Controller
             $creditUsed += FeeAccount::useCredit($student);
         }
 
-        $message = 'Bill created and assigned to '.$students->count().' students.';
+        $message = 'Bill for '.($bill->academicSession->name ?? 'the year').' created and assigned to '.$students->count().' students.';
         if ($creditUsed > 0) {
             $message .= ' '.$withCredit->count().' of them had credit: TZS '.number_format($creditUsed).' of it now pays this bill.';
         }
@@ -126,6 +146,8 @@ class BillController extends Controller
      */
     public function show(Bill $bill)
     {
+        $bill->load(['schoolClass', 'academicSession', 'studentBills.student' => fn ($q) => $q->withTrashed()]);
+
         return view('finance.bills.show', compact('bill'));
     }
 
@@ -135,7 +157,10 @@ class BillController extends Controller
     public function edit(Bill $bill)
     {
         $classes = SchoolClass::all();
-        return view('finance.bills.edit', compact('bill', 'classes'));
+        $sessions = AcademicSession::orderByDesc('start_date')->get();
+        $billed = $bill->studentBills()->count();
+
+        return view('finance.bills.edit', compact('bill', 'classes', 'sessions', 'billed'));
     }
 
     /**
@@ -143,24 +168,45 @@ class BillController extends Controller
      */
     public function update(Request $request, Bill $bill)
     {
-        $validated = $request->validate([
-            'title'       => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'amount'      => 'required|numeric|min:0',
-            'due_date'    => 'nullable|date',
-            'class_id'    => 'required|exists:school_classes,id',
-        ]);
+        $validated = $request->validate($this->rules(), [], ['academic_session_id' => 'academic year', 'class_id' => 'class']);
 
-        $bill->update([
-            'title'       => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'amount'      => $validated['amount'],
-            'due_date'    => $validated['due_date'] ?? null,
-            'class_id'    => $validated['class_id'],
-        ]);
+        // The students were billed when the bill was made; moving it to another
+        // class would leave them owing a bill of a class they are not in.
+        if ((int) $validated['class_id'] !== (int) $bill->class_id && $bill->studentBills()->exists()) {
+            return back()->withInput()->withErrors([
+                'class_id' => 'This bill was already given to the students of '.($bill->schoolClass->name ?? 'its class').'. To bill another class, create a new bill for it.',
+            ]);
+        }
 
-        return redirect()->route('finance.bills.index')
-            ->with('success', 'Bill updated successfully.');
+        $changed = 0;
+        DB::transaction(function () use ($bill, $validated, &$changed) {
+            $bill->update([
+                'title'               => $validated['title'],
+                'description'         => $validated['description'] ?? null,
+                'amount'              => $validated['amount'],
+                'due_date'            => $validated['due_date'] ?? null,
+                'class_id'            => $validated['class_id'],
+                'academic_session_id' => $validated['academic_session_id'],
+            ]);
+
+            // Each student's bill follows the new amount and due date; what
+            // they paid is kept, so their balance moves by the difference.
+            foreach ($bill->studentBills()->get() as $studentBill) {
+                $studentBill->total_amount = $bill->amount;
+                $studentBill->due_date = $bill->due_date;
+                if ($studentBill->isDirty()) {
+                    $changed++;
+                }
+                FeeAccount::refresh($studentBill);
+            }
+        });
+
+        $message = 'Bill updated successfully.';
+        if ($changed > 0) {
+            $message .= ' '.$changed.' students\' bills now show the new amount or due date.';
+        }
+
+        return redirect()->route('finance.bills.index')->with('success', $message);
     }
 
     /**

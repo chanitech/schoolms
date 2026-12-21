@@ -11,9 +11,10 @@
     <div class="card-body">
         <h4>{{ $bill->title }}</h4>
         <p><strong>Description:</strong> {{ $bill->description }}</p>
+        <p><strong>Academic year:</strong> {{ $bill->academicSession?->name ?? 'Not set' }}</p>
         <p><strong>Class:</strong> {{ $bill->schoolClass?->name ?? 'N/A' }}</p>
         <p><strong>Amount:</strong> {{ number_format($bill->amount, 2) }}</p>
-        <p><strong>Status:</strong> {{ $bill->status }}</p>
+        <p><strong>Students:</strong> {{ $bill->studentBills->count() }}</p>
         <p><strong>Due Date:</strong> {{ $bill->due_date?->format('Y-m-d') ?? '-' }}</p>
 
         <h5>Assigned Students</h5>
@@ -23,15 +24,17 @@
                     <th>Student</th>
                     <th>Amount</th>
                     <th>Paid Amount</th>
+                    <th>Balance</th>
                     <th>Status</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($bill->studentBills as $sb)
                     <tr>
-                        <td>{{ $sb->student->full_name }}</td>
-                        <td>{{ number_format($sb->amount, 2) }}</td>
-                        <td>{{ number_format($sb->paid_amount, 2) }}</td>
+                        <td>{{ $sb->student?->full_name ?? 'Removed student' }} <small class="text-muted">{{ $sb->student?->admission_no }}</small></td>
+                        <td>{{ number_format($sb->total_amount, 2) }}</td>
+                        <td>{{ number_format($sb->amount_paid, 2) }}</td>
+                        <td>{{ number_format($sb->balance, 2) }}</td>
                         <td>{{ $sb->status }}</td>
                     </tr>
                 @endforeach

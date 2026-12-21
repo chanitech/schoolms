@@ -16,6 +16,7 @@ class Bill extends Model
         'amount',
         'due_date',
         'class_id',
+        'academic_session_id',
     ];
 
     // Automatically cast attributes
@@ -30,6 +31,12 @@ class Bill extends Model
     public function schoolClass()
     {
         return $this->belongsTo(SchoolClass::class, 'class_id');
+    }
+
+    /** The academic year the bill is for. */
+    public function academicSession()
+    {
+        return $this->belongsTo(AcademicSession::class);
     }
 
     public function studentBills()
