@@ -56,7 +56,7 @@ class SmsService
         [$apiKey, $secretKey, $sourceAddr] = [
             config('services.beem.api_key'),
             config('services.beem.secret_key'),
-            config('services.beem.sender_id'),
+            $this->senderId(),
         ];
 
         if (! $apiKey || ! $secretKey) {
@@ -108,6 +108,18 @@ class SmsService
     public function sendSingle(string $phone, string $message, string $category = 'custom', ?string $name = null, ?string $dedupeKey = null): array
     {
         return $this->sendBulk([['phone' => $phone, 'name' => $name]], $message, $category, $dedupeKey);
+    }
+
+    /**
+     * The open school's own sender name (SMS → Automatic SMS), else the
+     * server's BEEM_SENDER_ID. Beem sends only from a sender name that shows
+     * Active on the same Beem account as the keys.
+     */
+    public function senderId(): ?string
+    {
+        $school = app()->bound('currentSchool') ? app('currentSchool') : null;
+
+        return ($school?->sms_settings['sender_id'] ?? null) ?: config('services.beem.sender_id');
     }
 
     public function isConfigured(): bool

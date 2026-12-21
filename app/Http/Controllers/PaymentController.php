@@ -260,11 +260,19 @@ class PaymentController extends Controller
             'note' => 'nullable|string|max:500',
         ]);
 
+        $wasFlagged = $payment->status === 'flagged';
         $payment->update([
             'status' => 'flagged',
             'verified_by' => Auth::id(),
             'note' => $validated['note'] ?? $payment->note,
         ]);
+
+        // A parent's website payment that is not accepted: the parent is told
+        // (SMS → Automatic SMS → "Payment not accepted"), once.
+        if (! $wasFlagged && $payment->source === FeeAccount::SOURCE_WEBSITE && ! $payment->applied && ParentSms::enabled('not_accepted')) {
+            $reason = $validated['note'] ?? null;
+            ParentSms::afterResponse(fn (ParentSms $sms) => $sms->paymentNotAccepted($payment, $reason));
+        }
 
         return back()->with('success', 'Payment flagged for Treasurer review.');
     }

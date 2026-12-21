@@ -124,6 +124,11 @@ class StudentFeesController extends Controller
             'payer_phone' => $data['phone'],
         ]);
 
+        // The bank's accountant gets an SMS to verify it (SMS → Automatic SMS).
+        if (\App\Services\ParentSms::enabled('accountant_alert', $school)) {
+            \App\Services\ParentSms::afterResponse(fn (\App\Services\ParentSms $sms) => $sms->websitePaymentAlert($school, $payment));
+        }
+
         Log::info('Website fee payment recorded', [
             'school' => $schoolSlug,
             'admission_no' => $student->admission_no,
