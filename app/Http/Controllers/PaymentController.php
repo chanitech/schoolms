@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\FeeAccount;
 use App\Services\ParentSms;
+use App\Support\FeeBanks;
 
 use App\Models\Payment;
 use App\Models\StudentBill;
@@ -78,7 +79,10 @@ class PaymentController extends Controller
     public function createIndividual(StudentBill $studentBill)
     {
         $studentBill->load('student', 'bill');
-        return view('finance.payments.create_individual', compact('studentBill'));
+        $banks = FeeBanks::all();
+        $myBank = FeeBanks::of(Auth::user());
+
+        return view('finance.payments.create_individual', compact('studentBill', 'banks', 'myBank'));
     }
 
     /**
@@ -90,9 +94,13 @@ class PaymentController extends Controller
             'student_bill_id' => 'required|exists:student_bills,id',
             'amount' => 'required|numeric|min:0.01',
             'payment_method' => 'nullable|string|max:255',
+            'bank' => ['nullable', \Illuminate\Validation\Rule::in(FeeBanks::codes())],
             'reference' => 'nullable|string|max:255',
             'note' => 'nullable|string|max:500',
         ]);
+
+        // An accountant records payments of their own bank.
+        $bank = FeeBanks::of(Auth::user()) ?? ($validated['bank'] ?? null) ?? FeeBanks::fromText($validated['payment_method'] ?? null);
 
         $studentBill = StudentBill::with('student', 'bill')->findOrFail($validated['student_bill_id']);
 
@@ -109,6 +117,7 @@ class PaymentController extends Controller
             'class_id' => $studentBill->bill->class_id ?? null,
             'amount' => $validated['amount'],
             'payment_method' => $validated['payment_method'] ?? null,
+            'bank' => $bank,
             'reference' => $validated['reference'] ?? null,
             'payment_date' => now(),
             'recorded_by' => Auth::id(),
@@ -130,13 +139,21 @@ class PaymentController extends Controller
     /**
      * Step 6: List all payments
      */
-    public function index()
+    public function index(Request $request)
     {
-        $payments = Payment::with(['studentBill.student', 'studentBill.bill', 'student', 'user'])
-            ->latest()
-            ->paginate(15);
+        $user = Auth::user();
+        $myBank = FeeBanks::of($user);
 
-        return view('finance.payments.index', compact('payments'));
+        $query = Payment::with(['studentBill.student', 'studentBill.bill', 'student', 'user']);
+        FeeBanks::limit($query, $user);
+        if (! $myBank && $request->filled('bank')) {
+            $request->input('bank') === 'none' ? $query->whereNull('bank') : $query->where('bank', $request->input('bank'));
+        }
+
+        $payments = $query->latest()->paginate(15)->withQueryString();
+        $banks = FeeBanks::all();
+
+        return view('finance.payments.index', compact('payments', 'banks', 'myBank'));
     }
 
     /**
@@ -145,6 +162,8 @@ class PaymentController extends Controller
     public function receipt($id)
     {
         $payment = Payment::with(['studentBill.student', 'studentBill.bill', 'student'])->findOrFail($id);
+        abort_unless(FeeBanks::allows(Auth::user(), $payment), 403, 'This payment was made through another bank.');
+
         return view('finance.payments.receipt', compact('payment'));
     }
 
@@ -153,43 +172,63 @@ class PaymentController extends Controller
      */
     public function show(Payment $payment)
     {
+        abort_unless(FeeBanks::allows(Auth::user(), $payment), 403, 'This payment was made through another bank.');
         $payment->load('studentBill.student', 'studentBill.bill');
+
         return view('finance.payments.show', compact('payment'));
     }
 
     /**
-     * Class accountants see only payments for their assigned classes;
-     * treasurers (via 'view finance dashboard') see everything pending/flagged.
+     * Who handles which payments: an accountant given a bank (Staff → Edit →
+     * Fees bank) sees only that bank's; otherwise class accountants see their
+     * assigned classes', and the treasurer's office ('view finance dashboard')
+     * sees every payment.
      */
-    public function pendingReview()
+    private function handles($user, Payment $payment): bool
+    {
+        if (FeeBanks::of($user)) {
+            return FeeBanks::allows($user, $payment);
+        }
+        if ($user->can('view finance dashboard')) {
+            return true;
+        }
+
+        return \App\Models\AccountantClassAssignment::where('user_id', $user->id)
+            ->where('class_id', $payment->class_id)
+            ->exists();
+    }
+
+    public function pendingReview(Request $request)
     {
         $user = Auth::user();
+        $myBank = FeeBanks::of($user);
 
         $query = Payment::with(['studentBill.student', 'studentBill.bill', 'student', 'schoolClass'])
             ->whereIn('status', ['pending', 'flagged']);
 
-        if (!$user->can('view finance dashboard')) {
+        if ($myBank) {
+            $query->where('bank', $myBank);
+        } elseif (! $user->can('view finance dashboard')) {
             $classIds = \App\Models\AccountantClassAssignment::where('user_id', $user->id)->pluck('class_id');
             $query->whereIn('class_id', $classIds);
+        } elseif ($request->filled('bank')) {
+            $request->input('bank') === 'none' ? $query->whereNull('bank') : $query->where('bank', $request->input('bank'));
         }
 
-        $payments = $query->latest()->paginate(20);
+        $payments = $query->latest()->paginate(20)->withQueryString();
+        $banks = FeeBanks::all();
 
-        return view('finance.payments.review', compact('payments'));
+        return view('finance.payments.review', compact('payments', 'banks', 'myBank'));
     }
 
     public function verify(Payment $payment)
     {
         $user = Auth::user();
 
-        if (!$user->can('view finance dashboard')) {
-            $assigned = \App\Models\AccountantClassAssignment::where('user_id', $user->id)
-                ->where('class_id', $payment->class_id)
-                ->exists();
-
-            if (!$assigned) {
-                abort(403, 'You are not the assigned accountant for this class.');
-            }
+        if (! $this->handles($user, $payment)) {
+            abort(403, FeeBanks::of($user)
+                ? 'This payment was made through another bank: its own accountant verifies it.'
+                : 'You are not the assigned accountant for this class.');
         }
 
         // A payment a parent recorded on the school website is not in any
@@ -215,6 +254,8 @@ class PaymentController extends Controller
 
     public function flag(Request $request, Payment $payment)
     {
+        abort_unless($this->handles(Auth::user(), $payment), 403, 'This payment is handled by another accountant.');
+
         $validated = $request->validate([
             'note' => 'nullable|string|max:500',
         ]);

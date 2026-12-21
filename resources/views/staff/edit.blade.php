@@ -157,6 +157,21 @@
                         </div>
                     </div>
 
+                    <!-- Fees bank (accountants) -->
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="fee_bank">Fees bank (accountants)</label>
+                            <select name="fee_bank" id="fee_bank" class="form-control @error('fee_bank') is-invalid @enderror">
+                                <option value="">None: not a bank's accountant</option>
+                                @foreach($banks as $code => $bankName)
+                                    <option value="{{ $code }}" {{ (string) old('fee_bank', $staff->user?->fee_bank) === (string) $code ? 'selected' : '' }}>{{ $bankName }}</option>
+                                @endforeach
+                            </select>
+                            <small class="form-text text-muted">An accountant with a bank sees, verifies and flags only the payments made through that bank. Leave it empty for the treasurer and chief accountant, who see every bank.</small>
+                            @error('fee_bank') <span class="invalid-feedback d-block">{{ $message }}</span> @enderror
+                        </div>
+                    </div>
+
                     <!-- Photo -->
                     <div class="col-md-6">
                         <div class="form-group">

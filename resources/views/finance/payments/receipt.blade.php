@@ -66,6 +66,12 @@
                         <th>Amount Paid</th>
                         <td><strong>TZS {{ number_format($payment->amount, 2) }}</strong></td>
                     </tr>
+                    @if($payment->bank)
+                    <tr>
+                        <th>Bank</th>
+                        <td>{{ \App\Support\FeeBanks::name($payment->bank) }}</td>
+                    </tr>
+                    @endif
                     <tr>
                         <th>Payment Method</th>
                         <td>{{ ucfirst(str_replace('_', ' ', $payment->payment_method)) ?? 'N/A' }}</td>

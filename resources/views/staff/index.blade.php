@@ -72,6 +72,9 @@
                         <td>
                             {{-- Get roles from related user --}}
                             {{ $staff->user ? $staff->user->roles->pluck('name')->join(', ') : '-' }}
+                            @if($staff->user?->fee_bank)
+                                <span class="badge badge-info">{{ \App\Support\FeeBanks::name($staff->user->fee_bank) }}</span>
+                            @endif
                         </td>
                         <td>
                             @can('edit staff')

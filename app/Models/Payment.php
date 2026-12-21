@@ -31,6 +31,7 @@ class Payment extends Model
         'applied',     // false until a website payment is verified and added to the student's bills
         'payer_name',
         'payer_phone',
+        'bank',        // the bank the money went through (App\Support\FeeBanks); its accountant verifies it
     ];
 
     // ✅ Cast payment_date to Carbon
