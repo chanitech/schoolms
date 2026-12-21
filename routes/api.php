@@ -24,6 +24,14 @@ Route::middleware('api.key')->group(function () {
     // School bus and school shop chosen by the parent (App\Services\FeeExtras).
     Route::post('/public/student-fees/{schoolSlug}/extras', [StudentFeesController::class, 'extras'])
         ->middleware('throttle:120,1');
+    // Pocket money a parent sends or will hand in, waiting for the cashier
+    // (App\Http\Controllers\Api\PocketMoneyController).
+    Route::post('/public/student-fees/{schoolSlug}/pocket-money', [\App\Http\Controllers\Api\PocketMoneyController::class, 'store'])
+        ->middleware('throttle:120,1');
+    Route::post('/public/student-fees/{schoolSlug}/form-one/pocket-money', [\App\Http\Controllers\Api\PocketMoneyController::class, 'storeFormOne'])
+        ->middleware('throttle:120,1');
+    Route::post('/public/student-fees/{schoolSlug}/form-one/pocket-money/status', [\App\Http\Controllers\Api\PocketMoneyController::class, 'formOneStatus'])
+        ->middleware('throttle:240,1');
 
     // Fingerprint relay ingestion. The outer api.key check is defense-in-depth;
     // the per-school biometric_api_key (checked inside the controller) is

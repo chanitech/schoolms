@@ -907,6 +907,12 @@ return [
                     'icon' => 'fas fa-piggy-bank',
                     'can' => 'view pocket money',
                 ],
+                [
+                    'text' => 'Parents\' Pocket Money',
+                    'route' => 'finance.pocket.requests.index',
+                    'icon' => 'fas fa-hand-holding-usd',
+                    'can' => 'view pocket money',
+                ],
             ],
         ],
 

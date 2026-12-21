@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Log;
  */
 class StudentFeesController extends Controller
 {
-    private function student(School $school, string $admissionNo): ?Student
+    protected function student(School $school, string $admissionNo): ?Student
     {
         return Student::withoutGlobalScope('school')
             ->where('school_id', $school->id)
@@ -35,7 +35,7 @@ class StudentFeesController extends Controller
             ->first();
     }
 
-    private function phoneProblem(Student $student, string $phone): ?JsonResponse
+    protected function phoneProblem(Student $student, string $phone): ?JsonResponse
     {
         if ($student->feePhoneKeys() === []) {
             return response()->json([
@@ -68,7 +68,7 @@ class StudentFeesController extends Controller
         }
 
         return $this->phoneProblem($student, $data['phone'])
-            ?? response()->json(FeeAccount::summary($student));
+            ?? response()->json(FeeAccount::summary($student) + ['pocket' => \App\Services\PocketMoney::summary($student)]);
     }
 
     public function storePayment(Request $request, string $schoolSlug): JsonResponse
