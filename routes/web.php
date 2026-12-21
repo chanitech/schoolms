@@ -523,6 +523,10 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
             Route::resource('transactions', PocketTransactionController::class);
             Route::get('/students-by-class', [PocketTransactionController::class, 'getStudentsByClass'])->name('students-by-class');
             Route::get('/last-balance', [PocketTransactionController::class, 'getLastBalance'])->name('last-balance');
+            // Pocket money parents told the school about on the school website
+            Route::get('/requests', [\App\Http\Controllers\PocketMoneyRequestController::class, 'index'])->name('requests.index')->middleware('permission:view pocket money');
+            Route::post('/requests/{pocketRequest}/approve', [\App\Http\Controllers\PocketMoneyRequestController::class, 'approve'])->name('requests.approve')->middleware('permission:manage pocket money');
+            Route::post('/requests/{pocketRequest}/reject', [\App\Http\Controllers\PocketMoneyRequestController::class, 'reject'])->name('requests.reject')->middleware('permission:manage pocket money');
         });
 
         // Budgets
