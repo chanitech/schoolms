@@ -132,18 +132,68 @@ class FeeAccount
         return $row;
     }
 
-    /** StudentBill::updateBalanceAndStatus() calls a credit row (negative total, nothing paid) "unpaid". */
+    /**
+     * StudentBill::updateBalanceAndStatus() calls a credit row (negative total,
+     * nothing paid) "unpaid". A credit row stays "overpaid" while some of the
+     * credit is left and is "paid" once it has all been used (see useCredit).
+     */
     public static function refresh(StudentBill $row): void
     {
         if ((float) $row->total_amount < 0) {
-            $row->balance = $row->total_amount - $row->amount_paid;
-            $row->status = 'overpaid';
+            $row->balance = round((float) $row->total_amount - (float) $row->amount_paid, 2);
+            $row->status = $row->balance < 0 ? 'overpaid' : 'paid';
             $row->save();
 
             return;
         }
 
         $row->updateBalanceAndStatus();
+    }
+
+    /**
+     * Uses the student's credit (a credit brought forward, or money paid on a
+     * bill beyond what it asked) to pay their open bills, oldest first. The
+     * money was received already, so no payment is recorded: the open bill
+     * counts it as paid and the credit as used (its paid amount goes down by
+     * the same sum). The student's total balance does not change.
+     *
+     * @return float the amount of credit used
+     */
+    public static function useCredit(Student $student): float
+    {
+        return DB::transaction(function () use ($student) {
+            $bills = self::bills($student);
+            $credits = $bills->filter(fn (StudentBill $b) => (float) $b->balance < 0)->values();
+            $open = $bills->filter(fn (StudentBill $b) => (float) $b->balance > 0)->values();
+            $used = 0.0;
+
+            foreach ($open as $bill) {
+                $fromCredit = 0.0;
+                foreach ($credits as $credit) {
+                    $available = round(-(float) $credit->balance, 2);
+                    $owing = round((float) $bill->balance - $fromCredit, 2);
+                    if ($available <= 0 || $owing <= 0) {
+                        continue;
+                    }
+                    $part = min($available, $owing);
+
+                    $credit->amount_paid = round((float) $credit->amount_paid - $part, 2);
+                    self::refresh($credit);
+                    $fromCredit = round($fromCredit + $part, 2);
+                }
+
+                if ($fromCredit > 0) {
+                    $bill->amount_paid = round((float) $bill->amount_paid + $fromCredit, 2);
+                    if ($bill->bill_id) {
+                        $bill->notes = trim(($bill->notes ? $bill->notes.' ' : '').'TZS '.number_format($fromCredit).' paid from credit.');
+                    }
+                    self::refresh($bill);
+                    $used += $fromCredit;
+                }
+            }
+
+            return round($used, 2);
+        });
     }
 
     /**

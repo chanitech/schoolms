@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\FeeAccount;
 use App\Models\Bill;
 use App\Models\Student;
 use App\Models\StudentBill;
@@ -77,8 +78,8 @@ class BillController extends Controller
             'class_id'    => $validated['class_id'],
         ]);
 
-        // Get all students in that class
-        $students = Student::where('class_id', $validated['class_id'])->get();
+        // The class's students now (not those who left or graduated)
+        $students = Student::where('class_id', $validated['class_id'])->where('status', 'active')->get();
 
         // Prepare student bills for batch insert. insert() is a raw bulk
         // query — it doesn't fire Eloquent's `creating` event, so
@@ -103,8 +104,21 @@ class BillController extends Controller
         // Insert all at once
         StudentBill::insert($studentBills);
 
-        return redirect()->route('finance.bills.index')
-            ->with('success', 'Bill created and assigned to students successfully.');
+        // A student with credit (paid in advance, or a credit brought forward
+        // from last year) has it used for this bill straight away.
+        $withCredit = StudentBill::whereIn('student_id', $students->pluck('id'))->where('balance', '<', 0)
+            ->distinct()->pluck('student_id');
+        $creditUsed = 0.0;
+        foreach ($students->whereIn('id', $withCredit) as $student) {
+            $creditUsed += FeeAccount::useCredit($student);
+        }
+
+        $message = 'Bill created and assigned to '.$students->count().' students.';
+        if ($creditUsed > 0) {
+            $message .= ' '.$withCredit->count().' of them had credit: TZS '.number_format($creditUsed).' of it now pays this bill.';
+        }
+
+        return redirect()->route('finance.bills.index')->with('success', $message);
     }
 
     /**
