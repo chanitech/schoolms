@@ -15,8 +15,12 @@ return new class extends Migration
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         $p = Permission::firstOrCreate(['name' => 'view career guidance', 'guard_name' => 'web']);
 
+        // Role::permission() throws for a permission that does not exist yet,
+        // as on a fresh database before the seeders run.
+        $existing = Permission::whereIn('name', ['view session reports', 'view counseling intake forms', 'view aptitude tests'])
+            ->where('guard_name', 'web')->pluck('name')->all();
         $roles = Role::whereIn('name', ['Admin', 'Principal', 'Academic'])->get()
-            ->merge(Role::permission(['view session reports', 'view counseling intake forms', 'view aptitude tests'])->get())
+            ->merge($existing ? Role::permission($existing)->get() : collect())
             ->unique('id');
         foreach ($roles as $role) $role->givePermissionTo($p);
 

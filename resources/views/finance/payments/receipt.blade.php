@@ -60,7 +60,7 @@
                 <table class="table table-bordered table-sm">
                     <tr>
                         <th>Bill</th>
-                        <td>{{ $payment->studentBill->bill->title ?? 'N/A' }}</td>
+                        <td>{{ $payment->studentBill->bill->title ?? $payment->studentBill->notes ?? 'N/A' }}</td>
                     </tr>
                     <tr>
                         <th>Amount Paid</th>
@@ -82,6 +82,7 @@
             </div>
         </div>
 
+        @if($payment->studentBill)
         {{-- Balance Summary --}}
         <h5 class="text-success mb-2">Balance Summary</h5>
         <table class="table table-bordered table-striped table-sm">
@@ -102,6 +103,12 @@
                 </tr>
             </tbody>
         </table>
+        @else
+        <div class="alert alert-warning">
+            <strong>Not yet in the student's bills.</strong> A parent recorded this payment on the school website.
+            It is added to the student's bills when an accountant verifies it on Payments → Review.
+        </div>
+        @endif
 
         @if($payment->note)
         <div class="alert alert-info mt-3">

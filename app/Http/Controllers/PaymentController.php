@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\FeeAccount;
 use App\Services\ParentSms;
 
 use App\Models\Payment;
@@ -131,7 +132,7 @@ class PaymentController extends Controller
      */
     public function index()
     {
-        $payments = Payment::with(['studentBill.student', 'studentBill.bill'])
+        $payments = Payment::with(['studentBill.student', 'studentBill.bill', 'student', 'user'])
             ->latest()
             ->paginate(15);
 
@@ -143,7 +144,7 @@ class PaymentController extends Controller
      */
     public function receipt($id)
     {
-        $payment = Payment::with(['studentBill.student', 'studentBill.bill'])->findOrFail($id);
+        $payment = Payment::with(['studentBill.student', 'studentBill.bill', 'student'])->findOrFail($id);
         return view('finance.payments.receipt', compact('payment'));
     }
 
@@ -164,7 +165,7 @@ class PaymentController extends Controller
     {
         $user = Auth::user();
 
-        $query = Payment::with(['studentBill.student', 'studentBill.bill', 'schoolClass'])
+        $query = Payment::with(['studentBill.student', 'studentBill.bill', 'student', 'schoolClass'])
             ->whereIn('status', ['pending', 'flagged']);
 
         if (!$user->can('view finance dashboard')) {
@@ -189,6 +190,19 @@ class PaymentController extends Controller
             if (!$assigned) {
                 abort(403, 'You are not the assigned accountant for this class.');
             }
+        }
+
+        // A payment a parent recorded on the school website is not in any
+        // bill yet: verifying it adds it to the student's bills, oldest first.
+        if ($payment->source === FeeAccount::SOURCE_WEBSITE && ! $payment->applied) {
+            $amount = (float) $payment->amount;
+            $first = FeeAccount::applyWebsitePayment($payment, $user->id)->first();
+
+            if ($first) {
+                ParentSms::afterResponse(fn (ParentSms $sms) => $sms->paymentReceipt($first, $amount));
+            }
+
+            return back()->with('success', 'Website payment verified and added to the student\'s bills.');
         }
 
         $payment->update([

@@ -882,6 +882,12 @@ return [
                     'can' => 'view student bills',
                 ],
                 [
+                    'text' => 'Balances Brought Forward',
+                    'route' => 'finance.balances.index',
+                    'icon' => 'fas fa-balance-scale',
+                    'can' => 'create student bills',
+                ],
+                [
                     'text' => 'Payments',
                     'route' => 'finance.payments.index',
                     'icon' => 'fas fa-credit-card',

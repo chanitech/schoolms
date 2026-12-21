@@ -27,11 +27,16 @@ class Payment extends Model
         'class_id',
         'verified_by',
         'status',
+        'source',      // null: recorded by staff; 'website': recorded by a parent on the school website
+        'applied',     // false until a website payment is verified and added to the student's bills
+        'payer_name',
+        'payer_phone',
     ];
 
     // ✅ Cast payment_date to Carbon
     protected $casts = [
         'payment_date' => 'datetime',
+        'applied' => 'boolean',
     ];
 
     // The column is `method`; the forms, controllers and views all say

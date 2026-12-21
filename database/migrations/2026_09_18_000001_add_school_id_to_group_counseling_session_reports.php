@@ -19,7 +19,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        if (Schema::hasColumn('group_counseling_session_reports', 'school_id')) {
+        if (! Schema::hasTable('group_counseling_session_reports') || Schema::hasColumn('group_counseling_session_reports', 'school_id')) {
             return;
         }
 
