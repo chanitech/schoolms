@@ -61,10 +61,10 @@ class GuardianController extends Controller
         $request->validate([
             'first_name'          => 'required|string|max:100',
             'last_name'           => 'required|string|max:100',
-            'gender'              => 'required|in:male,female',
+            'gender'              => 'nullable|in:male,female',
             'relation_to_student' => 'required|string|max:50',
-            'phone'               => ['required', 'string', 'max:20', Rule::unique('guardians', 'phone')->where('school_id', $schoolId)],
-            'email'               => 'required|email|unique:users,email',
+            'phone'               => ['required', 'string', 'max:20', Rule::unique('guardians', 'phone')->where('school_id', $schoolId), $this->numberNotTaken(null)],
+            'email'               => ['nullable', 'email', 'max:255', Rule::unique('users', 'email'), Rule::unique('guardians', 'email')->where('school_id', $schoolId)],
             'address'             => 'nullable|string|max:255',
             'occupation'          => 'nullable|string|max:100',
             'national_id'         => ['nullable', 'string', 'max:50', Rule::unique('guardians', 'national_id')->where('school_id', $schoolId)],
@@ -80,7 +80,9 @@ class GuardianController extends Controller
             'first_name' => $request->first_name,
             'last_name'  => $request->last_name,
             'name'       => $request->first_name . ' ' . $request->last_name,
-            'email'      => $request->email,
+            // Parents sign in with their phone number; without an email the
+            // account gets the same placeholder the website registration uses.
+            'email'      => $request->email ?: $this->placeholderEmail($request->phone),
             'phone'      => $request->phone,
             'password'   => Hash::make($request->phone),
         ]);
@@ -93,7 +95,7 @@ class GuardianController extends Controller
             'gender'              => $request->gender,
             'relation_to_student' => $request->relation_to_student,
             'phone'               => $request->phone,
-            'email'               => $request->email,
+            'email'               => $request->email ?: null,
             'address'             => $request->address,
             'occupation'          => $request->occupation,
             'national_id'         => $request->national_id,
@@ -146,10 +148,10 @@ class GuardianController extends Controller
         $request->validate([
             'first_name'          => 'required|string|max:100',
             'last_name'           => 'required|string|max:100',
-            'gender'              => 'required|in:male,female',
+            'gender'              => 'nullable|in:male,female',
             'relation_to_student' => 'required|string|max:50',
-            'phone'               => ['required', 'string', 'max:20', Rule::unique('guardians', 'phone')->ignore($guardian->id)->where('school_id', $schoolId)],
-            'email'               => 'required|email|unique:users,email,'.$guardian->user_id,
+            'phone'               => ['required', 'string', 'max:20', Rule::unique('guardians', 'phone')->ignore($guardian->id)->where('school_id', $schoolId), $this->numberNotTaken($guardian)],
+            'email'               => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($guardian->user_id), Rule::unique('guardians', 'email')->ignore($guardian->id)->where('school_id', $schoolId)],
             'address'             => 'nullable|string|max:255',
             'occupation'          => 'nullable|string|max:100',
             'national_id'         => ['nullable', 'string', 'max:50', Rule::unique('guardians', 'national_id')->ignore($guardian->id)->where('school_id', $schoolId)],
@@ -163,16 +165,17 @@ class GuardianController extends Controller
                 'first_name' => $request->first_name,
                 'last_name'  => $request->last_name,
                 'name'       => $request->first_name . ' ' . $request->last_name,
-                'email'      => $request->email,
+                // A login needs an email: keep the current one when the field is left empty.
+                'email'      => $request->email ?: $guardian->user->email,
                 'phone'      => $request->phone,
             ]);
         }
 
         // Update guardian
-        $guardian->update($request->only([
+        $guardian->update(array_merge($request->only([
             'first_name', 'last_name', 'gender', 'relation_to_student',
-            'phone', 'email', 'address', 'occupation', 'national_id'
-        ]));
+            'phone', 'address', 'occupation', 'national_id'
+        ]), ['email' => $request->email ?: null]));
 
         // Sync children: unlink all, then re-link selected
         Student::where('guardian_id', $guardian->id)->update(['guardian_id' => null]);
@@ -181,6 +184,41 @@ class GuardianController extends Controller
         }
 
         return redirect()->route('guardians.index')->with('success', 'Guardian updated successfully.');
+    }
+
+    /**
+     * One guardian per number: 0754…, 255754… and +255 754… are the same
+     * number (last nine digits). On edit the check runs only when the number
+     * changes, so a name can still be corrected on an older duplicate.
+     */
+    private function numberNotTaken(?Guardian $guardian): \Closure
+    {
+        return function (string $attribute, $value, \Closure $fail) use ($guardian) {
+            $key = Student::phoneKey($value);
+            if ($key === null || ($guardian && Student::phoneKey($guardian->phone) === $key)) {
+                return;
+            }
+            $other = Guardian::query()
+                ->when($guardian, fn ($q) => $q->whereKeyNot($guardian->id))
+                ->get(['id', 'first_name', 'last_name', 'phone'])
+                ->first(fn (Guardian $g) => Student::phoneKey($g->phone) === $key);
+            if ($other) {
+                $fail("Guardian {$other->first_name} {$other->last_name} already has this number ({$other->phone}). Link the students to that guardian instead.");
+            }
+        };
+    }
+
+    /** The placeholder email the website registration also uses, made unique. */
+    private function placeholderEmail(string $phone): string
+    {
+        $slug = app()->bound('currentSchool') ? app('currentSchool')->slug : 'school';
+        $digits = preg_replace('/\D+/', '', $phone);
+        $email = "guardian.{$digits}@parents.{$slug}.local";
+        for ($i = 2; User::withoutGlobalScopes()->where('email', $email)->exists(); $i++) {
+            $email = "guardian.{$digits}.{$i}@parents.{$slug}.local";
+        }
+
+        return $email;
     }
 
     public function destroy(Guardian $guardian)

@@ -43,8 +43,8 @@
                     <!-- Gender -->
                     <div class="col-md-6">
                         <div class="form-group">
-                            <label>Gender <span class="text-danger">*</span></label>
-                            <select name="gender" class="form-control @error('gender') is-invalid @enderror" required>
+                            <label>Gender</label>
+                            <select name="gender" class="form-control @error('gender') is-invalid @enderror">
                                 <option value="">-- Select --</option>
                                 <option value="male"   {{ old('gender', $guardian->gender) == 'male'   ? 'selected' : '' }}>Male</option>
                                 <option value="female" {{ old('gender', $guardian->gender) == 'female' ? 'selected' : '' }}>Female</option>
@@ -74,10 +74,10 @@
                     <!-- Email -->
                     <div class="col-md-6">
                         <div class="form-group">
-                            <label>Email <span class="text-danger">*</span></label>
+                            <label>Email</label>
                             <input type="email" name="email" class="form-control @error('email') is-invalid @enderror"
-                                   value="{{ old('email', $guardian->email) }}" required>
-                            <small class="text-muted">This is used for guardian login.</small>
+                                   value="{{ old('email', $guardian->email) }}">
+                            <small class="text-muted">Optional. Parents sign in with their phone number.</small>
                             @error('email')<span class="invalid-feedback">{{ $message }}</span>@enderror
                         </div>
                     </div>
