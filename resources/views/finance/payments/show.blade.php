@@ -10,7 +10,7 @@
 <div class="card shadow">
     <div class="card-body">
         <h5><strong>Student:</strong> {{ $payment->studentBill->student->name ?? '-' }}</h5>
-        <p><strong>Bill:</strong> {{ $payment->studentBill->bill->title ?? '-' }}</p>
+        <p><strong>Bill:</strong> {{ $payment->studentBill->bill->title ?? $payment->studentBill->notes ?? '-' }}</p>
         <p><strong>Amount:</strong> TZS {{ number_format($payment->amount, 2) }}</p>
         <p><strong>Method:</strong> {{ $payment->payment_method ?? '-' }}</p>
         <p><strong>Reference:</strong> {{ $payment->reference ?? '-' }}</p>
