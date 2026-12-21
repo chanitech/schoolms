@@ -24,8 +24,19 @@ use Illuminate\Validation\Rule;
  */
 class PocketMoneyController extends StudentFeesController
 {
-    private function details(Request $request): array
+    private function details(Request $request, bool $formOne = false): array
     {
+        if ($formOne && $request->boolean('paid_with_bill')) {
+            // Pocket money on a Form One bill, paid with it: the bank's
+            // accountant verified the payment on the website.
+            return $request->validate([
+                'amount' => 'required|integer|min:1|max:5000000',
+                'reference' => 'nullable|string|max:100',
+                'paid_on' => 'required|date|after:2020-01-01|before_or_equal:today',
+                'payer_name' => 'nullable|string|max:120',
+            ]) + ['method' => PocketMoneyRequest::BILL, 'note' => 'Paid with the Form One bill; the payment was verified on the school website.'];
+        }
+
         $data = $request->validate([
             'amount' => 'required|integer|min:1000|max:5000000',
             'method' => ['required', 'string', Rule::in(PocketMoney::methods())],
@@ -47,6 +58,9 @@ class PocketMoneyController extends StudentFeesController
 
     private function refuse(int $schoolId, array $data, $pending): ?JsonResponse
     {
+        if ($data['method'] === PocketMoneyRequest::BILL) {
+            return null;
+        }
         if (PocketMoney::duplicate($schoolId, $data['method'], $data['reference'])) {
             return response()->json([
                 'code' => 'duplicate_reference',
@@ -108,7 +122,7 @@ class PocketMoneyController extends StudentFeesController
             'student_name' => 'required|string|max:150',
             'phone' => 'required|string|max:30',
         ]);
-        $data = $this->details($request);
+        $data = $this->details($request, true);
 
         $pending = PocketMoneyRequest::withoutGlobalScope('school')->where('school_id', $school->id)
             ->where('form_one_reference', $who['form_one_reference'])->where('status', PocketMoneyRequest::PENDING)->count();
@@ -123,7 +137,7 @@ class PocketMoneyController extends StudentFeesController
             'student_name' => $who['student_name'],
             'payer_phone' => $who['phone'],
             'status' => PocketMoneyRequest::PENDING,
-            'source' => 'website',
+            'source' => $data['method'] === PocketMoneyRequest::BILL ? 'form_one_bill' : 'website',
         ]);
         Log::info('Website Form One pocket money notice', ['school' => $schoolSlug, 'reference' => $who['form_one_reference'], 'id' => $notice->id]);
 

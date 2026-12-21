@@ -6,6 +6,7 @@ use App\Models\PocketMoneyRequest;
 use App\Models\PocketTransaction;
 use App\Models\School;
 use App\Models\Student;
+use App\Models\StudentBill;
 use App\Models\User;
 use App\Support\FeeBanks;
 use Illuminate\Support\Facades\DB;
@@ -91,6 +92,53 @@ class PocketMoney
             'status' => $r->status,
             'review_note' => $r->status === PocketMoneyRequest::REJECTED ? $r->review_note : null,
         ];
+    }
+
+    /**
+     * Money came onto (or went off) a pocket money bill on the student's
+     * account: a fees payment the accountant verified, an office payment, or
+     * credit. What came on waits for the cashier like a parent's notice;
+     * what went off (a payment undone) cancels notices still waiting.
+     */
+    public static function billPaid(StudentBill $bill, float $before, float $after): void
+    {
+        $change = round($after - $before, 2);
+        if ($change > 0) {
+            PocketMoneyRequest::withoutGlobalScope('school')->create([
+                'school_id' => $bill->school_id,
+                'student_id' => $bill->student_id,
+                'student_bill_id' => $bill->id,
+                'student_name' => Student::withoutGlobalScope('school')->find($bill->student_id)?->full_name,
+                'amount' => $change,
+                'method' => PocketMoneyRequest::BILL,
+                'reference' => $bill->notes,
+                'paid_on' => now()->toDateString(),
+                'status' => PocketMoneyRequest::PENDING,
+                'source' => 'bill',
+                'note' => 'Paid on the student\'s account together with the fees.',
+            ]);
+
+            return;
+        }
+        if ($change < 0) {
+            $left = -$change;
+            $waiting = PocketMoneyRequest::withoutGlobalScope('school')
+                ->where('student_bill_id', $bill->id)
+                ->where('status', PocketMoneyRequest::PENDING)
+                ->orderByDesc('id')->get();
+            foreach ($waiting as $notice) {
+                if ($left <= 0) break;
+                $notice->update([
+                    'status' => PocketMoneyRequest::REJECTED,
+                    'review_note' => 'The payment on the account was undone.',
+                    'reviewed_at' => now(),
+                ]);
+                $left -= (float) $notice->amount;
+            }
+            if ($left > 0.009) {
+                \Illuminate\Support\Facades\Log::warning('Pocket money bill lost money already approved by the cashier', ['student_bill_id' => $bill->id, 'amount' => $left]);
+            }
+        }
     }
 
     /** True when a bank reference was already sent (and not rejected) for this school. */

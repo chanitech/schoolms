@@ -23,7 +23,7 @@ class StudentBill extends Model
         'due_date',
         'notes',
         'carried_from_year', // year-end balance brought forward (see FeeAccount)
-        'category',     // null (fees), 'bus' or 'shop' (see FeeExtras)
+        'category',     // null (fees), 'bus', 'shop' or 'pocket' (see FeeExtras)
         'details',      // a bus or shop bill's route or items
     ];
 
@@ -34,6 +34,17 @@ class StudentBill extends Model
         'due_date'     => 'date',
         'details'      => 'array',
     ];
+
+    protected static function booted(): void
+    {
+        // Money put on a pocket money bill goes to the cashier
+        // (Fees & Payments → Parents' Pocket Money), whichever way it came.
+        static::saved(function (self $bill) {
+            if ($bill->category === \App\Services\FeeExtras::POCKET && $bill->wasChanged('amount_paid')) {
+                \App\Services\PocketMoney::billPaid($bill, (float) $bill->getOriginal('amount_paid'), (float) $bill->amount_paid);
+            }
+        });
+    }
 
     // Relationships
     public function bill()
