@@ -33,8 +33,9 @@
                 </div>
 
                 <div class="form-check mb-3">
-                    <input type="checkbox" name="is_current" class="form-check-input" id="is_current" {{ old('is_current') ? 'checked' : '' }}>
+                    <input type="checkbox" name="is_current" value="1" class="form-check-input" id="is_current" {{ old('is_current') ? 'checked' : '' }}>
                     <label class="form-check-label" for="is_current">Set as Current Session</label>
+                    <small class="form-text text-muted d-block">Leave this unticked when adding next year's session early: the current session stays as it is until you make the new one current.</small>
                 </div>
 
                 <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save Session</button>

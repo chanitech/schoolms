@@ -329,6 +329,9 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
     // then chooses a new one when they sign in).
     Route::post('guardians/{guardian}/reset-password', [GuardianController::class, 'resetPassword'])->name('guardians.reset-password');
 
+    // Make one academic session the school's current one (the others stop being current).
+    Route::post('sessions/{session}/current', [AcademicSessionController::class, 'makeCurrent'])->name('sessions.current');
+
     // ==================== OTHER RESOURCE ROUTES ====================
     Route::resources([
         'guardians' => GuardianController::class,

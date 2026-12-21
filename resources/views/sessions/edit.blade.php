@@ -33,10 +33,15 @@
                     </div>
                 </div>
 
-                <div class="form-check mb-3">
-                    <input type="checkbox" name="is_current" class="form-check-input" id="is_current" {{ old('is_current', $session->is_current) ? 'checked' : '' }}>
-                    <label class="form-check-label" for="is_current">Set as Current Session</label>
-                </div>
+                @if($session->is_current)
+                    <p class="mb-3"><span class="badge bg-success">Current session</span>
+                        <small class="text-muted">To change it, make another session current.</small></p>
+                @else
+                    <div class="form-check mb-3">
+                        <input type="checkbox" name="is_current" value="1" class="form-check-input" id="is_current" {{ old('is_current') ? 'checked' : '' }}>
+                        <label class="form-check-label" for="is_current">Set as Current Session</label>
+                    </div>
+                @endif
 
                 <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Update Session</button>
             </form>

@@ -13,6 +13,22 @@
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
     @endif
+    @if(session('error'))
+        <div class="alert alert-danger" role="alert">
+            <i class="fas fa-exclamation-circle"></i> {{ session('error') }}
+        </div>
+    @endif
+
+    @if($currentSession)
+        <div class="alert alert-info">
+            <i class="fas fa-info-circle"></i> The current session is <strong>{{ $currentSession->name }}</strong>.
+            Marks, attendance and new students use it. When the new year starts, press <strong>Make current</strong> on the new session.
+        </div>
+    @else
+        <div class="alert alert-warning">
+            <i class="fas fa-exclamation-triangle"></i> No session is current. Press <strong>Make current</strong> on this year's session.
+        </div>
+    @endif
 
     <div class="card shadow">
         <div class="card-header d-flex justify-content-between align-items-center">
@@ -31,7 +47,7 @@
                         <th>Start Date</th>
                         <th>End Date</th>
                         <th>Current</th>
-                        <th width="150">Actions</th>
+                        <th width="240">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -49,6 +65,17 @@
                                 @endif
                             </td>
                             <td>
+                                @if(! $session->is_current)
+                                    @can('edit sessions')
+                                        <form action="{{ route('sessions.current', $session->id) }}" method="POST" class="d-inline">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-success"
+                                                    onclick="return confirm(@js('Make '.$session->name.' the current session?'))">
+                                                <i class="fas fa-check"></i> Make current
+                                            </button>
+                                        </form>
+                                    @endcan
+                                @endif
                                 <a href="{{ route('sessions.edit', $session->id) }}" class="btn btn-sm btn-warning">
                                     <i class="fas fa-edit"></i>
                                 </a>
