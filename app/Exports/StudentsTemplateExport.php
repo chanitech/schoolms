@@ -2,16 +2,24 @@
 
 namespace App\Exports;
 
+use App\Imports\StudentsImport;
 use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithColumnFormatting;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 
-class StudentsTemplateExport implements FromArray, WithHeadings
+/**
+ * The student import sheet (see StudentsImport). Admission numbers, dates and
+ * phones are text columns, so Excel keeps 0739 and 0713… as written. The
+ * example row is skipped by the import.
+ */
+class StudentsTemplateExport implements FromArray, WithHeadings, WithColumnFormatting, ShouldAutoSize
 {
     public function array(): array
     {
         return [
-            ['ADM001', 'John', 'Doe', 'male', '2010-05-15', '1', '1', '1', '1'],
-            ['ADM002', 'Jane', 'Smith', 'female', '2010-08-22', '2', '2', '', '1'],
+            [StudentsImport::EXAMPLE_PREFIX.'-1', 'Asha', 'Juma', 'Mussa', 'female', '2011-05-15', 'Form 1', 'Juma Mussa', '0713000000', 'Father', ''],
         ];
     }
 
@@ -20,13 +28,24 @@ class StudentsTemplateExport implements FromArray, WithHeadings
         return [
             'admission_no',
             'first_name',
+            'middle_name',
             'last_name',
             'gender',
             'date_of_birth',
-            'guardian_id',
-            'class_id',
-            'dormitory_id',
-            'academic_session_id'
+            'class',
+            'guardian_name',
+            'guardian_phone',
+            'guardian_relation',
+            'academic_session',
+        ];
+    }
+
+    public function columnFormats(): array
+    {
+        return [
+            'A' => NumberFormat::FORMAT_TEXT,
+            'F' => NumberFormat::FORMAT_TEXT,
+            'I' => NumberFormat::FORMAT_TEXT,
         ];
     }
 }
