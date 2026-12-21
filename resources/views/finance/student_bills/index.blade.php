@@ -32,14 +32,54 @@
                 </div>
             @endif
 
+            <form method="GET" action="{{ route('finance.student-bills.index') }}" class="form-row align-items-end mb-3">
+                <div class="col-md-4 mb-2">
+                    <label class="small mb-1" for="q">Student name or admission no.</label>
+                    <input type="text" name="q" id="q" value="{{ $filters['q'] ?? '' }}" class="form-control" placeholder="e.g. 0164 or a name">
+                </div>
+                <div class="col-md-3 mb-2">
+                    <label class="small mb-1" for="class_id">Class</label>
+                    <select name="class_id" id="class_id" class="form-control">
+                        <option value="">All classes</option>
+                        @foreach($classes as $class)
+                            <option value="{{ $class->id }}" @selected((string) ($filters['class_id'] ?? '') === (string) $class->id)>{{ $class->name }}{{ $class->section ? ' '.$class->section : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-3 mb-2">
+                    <label class="small mb-1" for="status">Status</label>
+                    <select name="status" id="status" class="form-control">
+                        <option value="">Any status</option>
+                        @foreach(['unpaid' => 'Unpaid', 'partial' => 'Partly paid', 'paid' => 'Paid', 'overpaid' => 'Credit (overpaid)'] as $value => $label)
+                            <option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-2 mb-2">
+                    <button type="submit" class="btn btn-primary btn-block"><i class="fas fa-search"></i> Show</button>
+                </div>
+            </form>
+
+            <p class="mb-2">
+                <strong>{{ number_format($totals->bills) }}</strong> bills:
+                billed TZS {{ number_format($totals->billed) }},
+                paid TZS {{ number_format($totals->paid) }},
+                balance TZS {{ number_format($totals->balance) }}.
+                <span class="text-muted">A credit (paid in advance) is a negative amount.</span>
+            </p>
+
             <div class="table-responsive">
-                <table class="table table-bordered table-hover" id="student-bills-table">
+                <table class="table table-bordered table-hover table-sm" id="student-bills-table">
                     <thead class="thead-light">
                         <tr>
                             <th>#</th>
+                            <th>Adm. no.</th>
                             <th>Student</th>
-                            <th>Bill No</th>
-                            <th>Amount (TZS)</th>
+                            <th>Class</th>
+                            <th>Bill</th>
+                            <th class="text-right">Total (TZS)</th>
+                            <th class="text-right">Paid (TZS)</th>
+                            <th class="text-right">Balance (TZS)</th>
                             <th>Status</th>
                             <th>Due Date</th>
                             <th>Actions</th>
@@ -48,17 +88,21 @@
                     <tbody>
                         @forelse($studentBills as $bill)
                             <tr>
-                                <td>{{ $loop->iteration }}</td>
+                                <td>{{ $studentBills->firstItem() + $loop->index }}</td>
+                                <td>{{ optional($bill->student)->admission_no }}</td>
                                 <td>{{ optional($bill->student)->first_name }} {{ optional($bill->student)->last_name }}</td>
-                                <td>{{ $bill->bill_number ?? 'N/A' }}</td>
-                                <td>{{ number_format($bill->amount, 2) }}</td>
+                                <td>{{ optional(optional($bill->student)->class)->name }}</td>
+                                <td>{{ \App\Services\FeeAccount::label($bill) }}</td>
+                                <td class="text-right">{{ number_format($bill->total_amount, 2) }}</td>
+                                <td class="text-right">{{ number_format($bill->amount_paid, 2) }}</td>
+                                <td class="text-right">{{ number_format($bill->balance, 2) }}</td>
                                 <td>
-                                    <span class="badge badge-{{ $bill->status === 'paid' ? 'success' : ($bill->status === 'pending' ? 'warning' : 'secondary') }}">
-                                        {{ ucfirst($bill->status) }}
+                                    <span class="badge badge-{{ ['paid' => 'success', 'partial' => 'warning', 'overpaid' => 'info'][$bill->status] ?? 'secondary' }}">
+                                        {{ $bill->status === 'overpaid' ? 'Credit' : ucfirst($bill->status) }}
                                     </span>
                                 </td>
                                 <td>{{ $bill->due_date ? $bill->due_date->format('d M Y') : '-' }}</td>
-                                <td>
+                                <td class="text-nowrap">
                                     <a href="{{ route('finance.student-bills.show', $bill) }}" class="btn btn-sm btn-info">
                                         <i class="fas fa-eye"></i> View
                                     </a>
@@ -79,26 +123,17 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="text-center text-muted">No student bills found.</td>
+                                <td colspan="11" class="text-center text-muted">No student bills found.</td>
                             </tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
+
+            <div class="mt-3">
+                {{ $studentBills->links('pagination::bootstrap-4') }}
+            </div>
         </div>
     </div>
 </div>
-@stop
-
-@section('js')
-<script>
-    $(document).ready(function() {
-        $('#student-bills-table').DataTable({
-            responsive: true,
-            lengthChange: true,
-            autoWidth: false,
-            pageLength: 25,
-        });
-    });
-</script>
 @stop

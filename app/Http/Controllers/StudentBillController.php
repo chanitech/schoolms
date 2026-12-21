@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\SchoolClass;
 use App\Models\Student;
 use App\Models\StudentBill;
 use Illuminate\Http\Request;
@@ -16,10 +17,39 @@ class StudentBillController extends Controller
         $this->middleware('permission:delete student bills')->only('destroy');
     }
 
-    public function index()
+    /**
+     * Every student bill, 50 a page, with search (name or admission number),
+     * class and status filters and the totals of what is shown.
+     */
+    public function index(Request $request)
     {
-        $studentBills = StudentBill::with(['student'])->latest()->paginate(15);
-        return view('finance.student_bills.index', compact('studentBills'));
+        $filters = $request->validate([
+            'q' => 'nullable|string|max:100',
+            'class_id' => 'nullable|integer',
+            'status' => 'nullable|in:unpaid,partial,paid,overpaid',
+        ]);
+
+        $query = StudentBill::query()
+            ->when($filters['q'] ?? null, function ($q, $term) {
+                // Every word must be in the admission number or one of the names: "asha mussa".
+                $q->whereHas('student', function ($s) use ($term) {
+                    foreach (preg_split('/\s+/', trim($term)) as $word) {
+                        $s->where(fn ($w) => $w
+                            ->where('admission_no', 'like', "%{$word}%")
+                            ->orWhere('first_name', 'like', "%{$word}%")
+                            ->orWhere('middle_name', 'like', "%{$word}%")
+                            ->orWhere('last_name', 'like', "%{$word}%"));
+                    }
+                });
+            })
+            ->when($filters['class_id'] ?? null, fn ($q, $classId) => $q->whereHas('student', fn ($s) => $s->where('class_id', $classId)))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status));
+
+        $totals = (clone $query)->selectRaw('COUNT(*) as bills, COALESCE(SUM(total_amount), 0) as billed, COALESCE(SUM(amount_paid), 0) as paid, COALESCE(SUM(balance), 0) as balance')->first();
+        $studentBills = $query->with(['student.class', 'bill'])->latest()->orderByDesc('id')->paginate(50)->withQueryString();
+        $classes = SchoolClass::orderBy('name')->get();
+
+        return view('finance.student_bills.index', compact('studentBills', 'totals', 'classes', 'filters'));
     }
 
     public function create()
