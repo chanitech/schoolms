@@ -52,13 +52,17 @@ class PocketMoney
     }
 
     /** A Form One bill's notices and, once the cashier linked the student, the student's pocket money. */
+    /** Off while Form One bills are moved from the website: their pocket money was already sent to the cashier there. */
+    public static bool $billNotices = true;
+
     public static function formOneSummary(School $school, string $reference): array
     {
         $requests = PocketMoneyRequest::withoutGlobalScope('school')
             ->where('school_id', $school->id)
             ->where('form_one_reference', $reference)
             ->latest('id')->limit(20)->get();
-        $studentId = $requests->whereNotNull('student_id')->first()?->student_id;
+        $studentId = FormOneRegistrations::find($school, $reference)?->id
+            ?? $requests->whereNotNull('student_id')->first()?->student_id;
 
         return [
             'linked' => (bool) $studentId,
@@ -104,13 +108,16 @@ class PocketMoney
      */
     public static function billPaid(StudentBill $bill, float $before, float $after): void
     {
+        if (! self::$billNotices) {
+            return;
+        }
         $change = round($after - $before, 2);
         if ($change > 0) {
             PocketMoneyRequest::withoutGlobalScope('school')->create([
                 'school_id' => $bill->school_id,
                 'student_id' => $bill->student_id,
                 'student_bill_id' => $bill->id,
-                'student_name' => Student::withoutGlobalScope('school')->find($bill->student_id)?->full_name,
+                'student_name' => Student::withoutGlobalScopes(['school', 'admitted'])->find($bill->student_id)?->full_name,
                 'amount' => $change,
                 'method' => PocketMoneyRequest::BILL,
                 'reference' => $bill->notes,
@@ -171,7 +178,7 @@ class PocketMoney
                 return null;
             }
             // One deposit at a time per student keeps balance_after right.
-            Student::withoutGlobalScope('school')->whereKey($student->id)->lockForUpdate()->first();
+            Student::withoutGlobalScopes(['school', 'admitted'])->whereKey($student->id)->lockForUpdate()->first();
 
             $balance = self::balance($student->id) + $amount;
             $what = $fresh->method === PocketMoneyRequest::CASH

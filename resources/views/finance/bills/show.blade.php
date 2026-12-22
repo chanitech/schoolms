@@ -23,8 +23,12 @@
 
         @if($late->isNotEmpty())
             <div class="alert alert-warning">
-                <strong>{{ $late->count() }} students of {{ $bill->schoolClass?->name }} joined after this bill was made and don't have it:</strong>
-                {{ $late->map(fn ($s) => $s->admission_no.' '.$s->full_name)->implode(', ') }}.
+                @if($bill->for_new_students)
+                    <strong>{{ $late->count() }} Form One registrations of this year don't have this fee yet:</strong>
+                @else
+                    <strong>{{ $late->count() }} students of {{ $bill->schoolClass?->name }} joined after this bill was made and don't have it:</strong>
+                @endif
+                {{ $late->map(fn ($s) => $s->number.' '.$s->full_name)->implode(', ') }}.
                 @can('create bills')
                     <form action="{{ route('finance.bills.add-students', $bill) }}" method="POST" class="mt-2"
                           onsubmit="return confirm(@js('Give this bill to these '.$late->count().' students?'))">
@@ -50,7 +54,7 @@
             <tbody>
                 @foreach($bill->studentBills as $sb)
                     <tr>
-                        <td>{{ $sb->student?->full_name ?? 'Removed student' }} <small class="text-muted">{{ $sb->student?->admission_no }}</small></td>
+                        <td>{{ $sb->student?->full_name ?? 'Removed student' }} <small class="text-muted">{{ $sb->student?->number }}</small></td>
                         <td>{{ number_format($sb->total_amount, 2) }}</td>
                         <td>{{ number_format($sb->amount_paid, 2) }}</td>
                         <td>{{ number_format($sb->balance, 2) }}</td>

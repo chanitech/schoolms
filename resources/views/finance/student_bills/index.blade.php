@@ -89,7 +89,7 @@
                         @forelse($studentBills as $bill)
                             <tr>
                                 <td>{{ $studentBills->firstItem() + $loop->index }}</td>
-                                <td>{{ optional($bill->student)->admission_no }}</td>
+                                <td>{{ optional($bill->student)->number }}@if($bill->student?->isRegistration()) <span class="badge badge-warning">Form One</span>@endif</td>
                                 <td>{{ optional($bill->student)->first_name }} {{ optional($bill->student)->last_name }}</td>
                                 <td>{{ optional(optional($bill->student)->class)->name }}</td>
                                 <td>{{ \App\Services\FeeAccount::label($bill) }}</td>

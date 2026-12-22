@@ -55,7 +55,12 @@
             <tbody>
                 @forelse($bills as $bill)
                     <tr>
-                        <td>{{ $bill->title }}</td>
+                        <td>
+                            {{ $bill->title }}
+                            @if($bill->for_new_students)
+                                <br><span class="badge badge-warning" title="Goes to the year's Form One registrations">New Form One{{ $bill->term ? ' · term '.$bill->term : '' }}</span>
+                            @endif
+                        </td>
                         <td>{!! $bill->academicSession ? e($bill->academicSession->name) : '<span class="text-danger">Not set: edit the bill</span>' !!}</td>
                         <td>{{ $bill->schoolClass?->name ?? 'N/A' }}</td>
                         <td>{{ number_format($bill->amount, 2) }}</td>

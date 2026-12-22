@@ -18,6 +18,7 @@ use App\Models\{
     Department
 };
 use App\Models\Concerns\BelongsToSchool;
+use Illuminate\Database\Eloquent\Builder;
 
 class Student extends Model
 {
@@ -47,11 +48,46 @@ class Student extends Model
         'email',
         'account_code',
         'billing_phones',
+        'form_one_reference',
+        'registration',
     ];
 
     protected $casts = [
         'billing_phones' => 'array',
+        'registration' => 'array',
     ];
+
+    /** A Form One registration from the school website, not admitted yet (App\Services\FormOneRegistrations). */
+    public const STATUS_REGISTERED = 'registered';
+
+    protected static function booted(): void
+    {
+        // Registered Form One students have no class or admission number until
+        // the school admits them: keep them out of every student list, count,
+        // class, attendance, result and message. Their fees and payments are
+        // reached through the finance relations, which lift this scope, and
+        // through Student::registrations().
+        static::addGlobalScope('admitted', function (Builder $query) {
+            $query->where($query->getModel()->qualifyColumn('status'), '!=', self::STATUS_REGISTERED);
+        });
+    }
+
+    /** Form One registrations (not yet admitted), still limited to the open school. */
+    public static function registrations(): Builder
+    {
+        return static::withoutGlobalScope('admitted')->where('students.status', self::STATUS_REGISTERED);
+    }
+
+    public function isRegistration(): bool
+    {
+        return $this->status === self::STATUS_REGISTERED;
+    }
+
+    /** The admission number, or the website's bill reference for a registration. */
+    public function getNumberAttribute(): string
+    {
+        return (string) ($this->admission_no ?: $this->form_one_reference ?: '#'.$this->id);
+    }
 
     /* ============================
      | 🔹 RELATIONSHIPS

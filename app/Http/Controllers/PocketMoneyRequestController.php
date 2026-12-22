@@ -71,7 +71,8 @@ class PocketMoneyRequestController extends Controller
             'student_id.required' => 'Choose the student this pocket money is for.',
         ]);
 
-        $student = Student::find($pocketRequest->student_id ?: $data['student_id']);
+        // A Form One registration's notice is linked to the registered student.
+        $student = Student::withoutGlobalScope('admitted')->find($pocketRequest->student_id ?: $data['student_id']);
         if (! $student) {
             return back()->withErrors(['student_id' => 'Choose the student this pocket money is for.']);
         }

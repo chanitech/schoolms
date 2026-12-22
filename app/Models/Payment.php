@@ -32,6 +32,8 @@ class Payment extends Model
         'payer_name',
         'payer_phone',
         'bank',        // the bank the money went through (App\Support\FeeBanks); its accountant verifies it
+        'slip_url',    // the bank slip the parent uploaded on the school website (Form One)
+        'external_id', // the website's own payment number (Form One bills moved from the website)
     ];
 
     // ✅ Cast payment_date to Carbon
@@ -57,7 +59,8 @@ class Payment extends Model
 
     public function student()
     {
-        return $this->belongsTo(Student::class);
+        // Form One registrations have fees and payments before they are admitted.
+        return $this->belongsTo(Student::class)->withoutGlobalScope('admitted');
     }
 
     public function user()

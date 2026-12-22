@@ -68,6 +68,28 @@
                 <small class="form-text text-muted">The bill is given to the students in this class now. Students added to the class later do not get it, so add a class's students before billing it.</small>
             </div>
 
+            <div class="card card-outline card-warning mb-3">
+                <div class="card-body py-2">
+                    <div class="custom-control custom-checkbox">
+                        <input type="checkbox" class="custom-control-input" id="for_new_students" name="for_new_students" value="1" {{ old('for_new_students', request('for_new_students')) ? 'checked' : '' }}>
+                        <label class="custom-control-label" for="for_new_students">Form One fee for new students of this academic year</label>
+                    </div>
+                    <small class="form-text text-muted mb-2">
+                        For the Form One registrations made on the school website (Students → Form One registrations), not for the students in the class now.
+                        Choose the Form One class above. Each registration of the year gets it, and so does every new one.
+                    </small>
+                    <div class="form-group mb-1" id="term-field">
+                        <label for="term" class="mb-1">Term</label>
+                        <select name="term" id="term" class="form-control form-control-sm" style="max-width: 320px">
+                            <option value="">Whole year (or as the title says)</option>
+                            <option value="1" {{ old('term') == '1' ? 'selected' : '' }}>First term</option>
+                            <option value="2" {{ old('term') == '2' ? 'selected' : '' }}>Second term</option>
+                        </select>
+                        <small class="form-text text-muted">Parents may pay the first term only: second-term fees are added when they add the second term. Left empty, a title such as "School Fees Term 2" sets it.</small>
+                    </div>
+                </div>
+            </div>
+
             <button type="submit" class="btn btn-primary">Create Bill</button>
             <a href="{{ route('finance.bills.index') }}" class="btn btn-secondary">Cancel</a>
         </form>

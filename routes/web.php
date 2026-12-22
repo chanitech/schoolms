@@ -215,6 +215,7 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
         Route::get('/review', [PaymentController::class, 'pendingReview'])->name('review');
         Route::post('/{payment}/verify', [PaymentController::class, 'verify'])->name('verify');
         Route::post('/{payment}/flag', [PaymentController::class, 'flag'])->name('flag');
+        Route::put('/{payment}/correct', [PaymentController::class, 'correct'])->name('correct');
     });
 
     // Procurement/Expense — Storekeeper/Procurement Officer request, Treasurer
@@ -271,6 +272,16 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
     Route::get('/students/get-rooms', [StudentController::class, 'getRooms'])->name('students.get-rooms');
     Route::get('/students/get-beds', [StudentController::class, 'getBeds'])->name('students.get-beds');
     Route::resource('students', StudentController::class);
+
+    // Form One registrations from the school website (App\Services\FormOneRegistrations)
+    Route::prefix('form-one-registrations')->name('form-one.registrations.')->controller(\App\Http\Controllers\FormOneRegistrationController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/{id}', 'show')->whereNumber('id')->name('show');
+        Route::get('/{id}/edit', 'edit')->whereNumber('id')->name('edit');
+        Route::put('/{id}', 'update')->whereNumber('id')->name('update');
+        Route::get('/{id}/admit', 'admitForm')->whereNumber('id')->name('admit');
+        Route::post('/{id}/admit', 'admit')->whereNumber('id')->name('admit.store');
+    });
 
     // ==================== DORMITORY MANAGEMENT ====================
     // IMPORTANT: Static routes (no parameters) must be declared BEFORE wildcard routes

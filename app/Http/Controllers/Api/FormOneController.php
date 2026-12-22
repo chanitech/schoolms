@@ -1,0 +1,306 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Payment;
+use App\Models\PocketMoneyRequest;
+use App\Models\School;
+use App\Models\Student;
+use App\Models\StudentBill;
+use App\Services\FeeAccount;
+use App\Services\FeeExtras;
+use App\Services\FormOneRegistrations;
+use App\Services\ParentSms;
+use App\Services\PocketMoney;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Form One bills for the school's website (App\Services\FormOneRegistrations).
+ * The website keeps the parent's side (the joining form, the private bill
+ * link, "Find my bill"); ShulePRO keeps the student, the bills and the
+ * payments, which the bank's accountants verify on Payments → Review.
+ *
+ * No tenant here: the school comes from the slug. The website identifies the
+ * parent itself (private link or phone number), so these calls take the
+ * website's bill reference. Answers: 200/201 with the bill, 404 not_found,
+ * 422 with "code" duplicate_reference, already_paid or no_fees, or
+ * validation errors.
+ */
+class FormOneController extends Controller
+{
+    /** The intake year's Form One fees, for the joining form's totals. */
+    public function fees(Request $request, string $schoolSlug): JsonResponse
+    {
+        $school = School::resolveBySlug($schoolSlug);
+        $year = (int) $request->validate(['year' => 'required|integer|min:2020|max:2100'])['year'];
+
+        return response()->json(FormOneRegistrations::feeList($school, $year));
+    }
+
+    /**
+     * Create or update a registration from the joining form. The website's
+     * move of its existing bills sends "payments" too: each is copied once
+     * (by the website's payment number) with the state it had there.
+     */
+    public function save(Request $request, string $schoolSlug): JsonResponse
+    {
+        $school = School::resolveBySlug($schoolSlug);
+        $data = $request->validate([
+            'reference' => 'required|string|max:40',
+            'intake_year' => 'required|integer|min:2020|max:2100',
+            'student' => 'required|array',
+            'student.first_name' => 'nullable|string|max:80',
+            'student.middle_name' => 'nullable|string|max:80',
+            'student.last_name' => 'nullable|string|max:80',
+            'student.full_name' => 'required_without:student.first_name|nullable|string|max:200',
+            'student.gender' => 'required|string|max:20',
+            'student.date_of_birth' => 'required|date',
+            'student.birth_region' => 'nullable|string|max:80',
+            'student.religion' => 'nullable|string|max:80',
+            'father' => 'nullable|array',
+            'father.name' => 'nullable|string|max:150',
+            'father.phone' => 'nullable|string|max:30',
+            'father.occupation' => 'nullable|string|max:120',
+            'mother' => 'nullable|array',
+            'mother.name' => 'nullable|string|max:150',
+            'mother.phone' => 'nullable|string|max:30',
+            'mother.occupation' => 'nullable|string|max:120',
+            'custodian' => 'required|array',
+            'custodian.name' => 'required|string|max:150',
+            'custodian.relationship' => 'nullable|string|max:60',
+            'custodian.phone' => 'required|string|max:30',
+            'custodian.email' => 'nullable|string|max:150',
+            'custodian.occupation' => 'nullable|string|max:120',
+            'address' => 'nullable|array',
+            'address.region' => 'nullable|string|max:80',
+            'address.district' => 'nullable|string|max:80',
+            'address.street' => 'nullable|string|max:150',
+            'address.po_box' => 'nullable|string|max:60',
+            // Details older bills had (primary school, health notes...), kept as they were.
+            'previous' => 'nullable|array',
+            'previous.*' => 'nullable|string|max:500',
+            'notes' => 'nullable|string|max:2000',
+            'fee_plan' => 'nullable|in:term1,annual',
+            'language' => 'nullable|in:en,sw',
+            'submitted_at' => 'nullable|date',
+            'bill_url' => 'nullable|url|max:500',
+            'bus' => 'nullable|array',
+            'bus.route' => 'required_with:bus|string|max:40',
+            'bus.route_name' => 'required_with:bus|string|max:120',
+            'bus.plan' => 'required_with:bus|string|max:30',
+            'bus.plan_label' => 'required_with:bus|string|max:80',
+            'bus.trips' => 'required_with:bus|integer|min:1|max:20',
+            'bus.amount' => 'required_with:bus|integer|min:1|max:5000000',
+            'bus.pickup' => 'nullable|string|max:120',
+            'shop' => 'nullable|array|max:60',
+            'shop.*.code' => 'required|string|max:40|distinct',
+            'shop.*.name' => 'required|string|max:120',
+            'shop.*.price' => 'required|integer|min:1|max:1000000',
+            'shop.*.quantity' => 'required|integer|min:1|max:50',
+            'pocket_amount' => 'nullable|integer|min:0|max:5000000',
+            // Moving the website's existing bills: their payments and pocket money already sent.
+            'payments' => 'nullable|array|max:200',
+            'payments.*.external_id' => 'required|string|max:60',
+            'payments.*.amount' => 'required|numeric|min:1|max:100000000',
+            'payments.*.method' => 'required|string|max:50',
+            'payments.*.bank' => 'nullable|string|max:20',
+            'payments.*.reference' => 'required|string|max:100',
+            'payments.*.payment_date' => 'required|date',
+            'payments.*.status' => 'required|in:pending,verified,rejected',
+            'payments.*.review_note' => 'nullable|string|max:500',
+            'payments.*.reviewed_by' => 'nullable|string|max:120',
+            'payments.*.reviewed_at' => 'nullable|date',
+            'payments.*.slip_url' => 'nullable|url|max:500',
+            'payments.*.payer_name' => 'nullable|string|max:120',
+            'payments.*.payer_phone' => 'nullable|string|max:30',
+            'pocket_sent' => 'nullable|integer|min:0|max:100000000',
+        ]);
+
+        if (! $request->has('pocket_amount')) {
+            unset($data['pocket_amount']);
+        }
+
+        // A bill without the school's fees would be wrong (and a moved
+        // payment would turn into credit), so the year's Form One fees come first.
+        if (FormOneRegistrations::fees($school, (int) $data['intake_year'])->isEmpty()) {
+            return response()->json([
+                'code' => 'no_fees',
+                'message' => 'ShulePRO has no Form One fees for '.$data['intake_year'].' yet: create the academic year '.$data['intake_year']
+                    .' and its fees under Fees & Payments → Class Bills, ticking "Form One fee for new students".',
+            ], 422);
+        }
+
+        $result = DB::transaction(function () use ($school, $data) {
+            $result = FormOneRegistrations::save($school, $data);
+            $student = $result['student'];
+
+            // Notices the website sent to the cashier before the bill was here.
+            PocketMoneyRequest::withoutGlobalScope('school')
+                ->where('school_id', $school->id)
+                ->where('form_one_reference', $data['reference'])
+                ->whereNull('student_id')
+                ->update(['student_id' => $student->id]);
+
+            if (! empty($data['payments'])) {
+                $result['moved'] = $this->movePayments($student, $data['payments'], (int) ($data['pocket_sent'] ?? 0));
+            }
+
+            return $result;
+        });
+
+        $student = $result['student'];
+        Log::info('Website Form One registration saved', [
+            'school' => $schoolSlug,
+            'reference' => $data['reference'],
+            'student_id' => $student->id,
+            'created' => $result['created'],
+            'moved_payments' => $result['moved'] ?? 0,
+        ]);
+
+        return response()->json([
+            'created' => $result['created'],
+            'locked' => $result['locked'],
+            'moved_payments' => $result['moved'] ?? 0,
+        ] + FormOneRegistrations::summary($student), $result['created'] ? 201 : 200);
+    }
+
+    public function show(string $schoolSlug, string $reference): JsonResponse
+    {
+        $student = FormOneRegistrations::find(School::resolveBySlug($schoolSlug), $reference);
+
+        return $student
+            ? response()->json(FormOneRegistrations::summary($student))
+            : response()->json(['code' => 'not_found', 'message' => 'No Form One registration with this reference.'], 404);
+    }
+
+    /** A bank payment the parent recorded on the bill page: it waits for the bank's accountant. */
+    public function storePayment(Request $request, string $schoolSlug, string $reference): JsonResponse
+    {
+        $school = School::resolveBySlug($schoolSlug);
+        $data = $request->validate([
+            'amount' => 'required|numeric|min:1|max:100000000',
+            'method' => 'required|string|max:50',
+            'bank' => 'nullable|string|max:20',
+            'reference' => 'required|string|max:100',
+            'payment_date' => 'required|date|after:2020-01-01|before_or_equal:today',
+            'payer_name' => 'nullable|string|max:120',
+            'payer_phone' => 'nullable|string|max:30',
+            'slip_url' => 'nullable|url|max:500',
+            'external_id' => 'nullable|string|max:60',
+        ]);
+
+        $student = FormOneRegistrations::find($school, $reference);
+        if (! $student) {
+            return response()->json(['code' => 'not_found', 'message' => 'No Form One registration with this reference.'], 404);
+        }
+        if (FormOneRegistrations::duplicateReference($student, $data['reference'])) {
+            return response()->json([
+                'code' => 'duplicate_reference',
+                'message' => 'A payment with this reference is already recorded for this student.',
+            ], 422);
+        }
+
+        $payment = FormOneRegistrations::recordPayment($student, $data);
+
+        if (ParentSms::enabled('accountant_alert', $school)) {
+            ParentSms::afterResponse(fn (ParentSms $sms) => $sms->websitePaymentAlert($school, $payment));
+        }
+
+        Log::info('Website Form One payment recorded', ['school' => $schoolSlug, 'reference' => $reference, 'payment_id' => $payment->id, 'ip' => $request->ip()]);
+
+        return response()->json(['payment_id' => $payment->id] + FormOneRegistrations::summary($student), 201);
+    }
+
+    /** First term only or whole year: the parent adds the second term, or the school changes the plan. */
+    public function plan(Request $request, string $schoolSlug, string $reference): JsonResponse
+    {
+        $school = School::resolveBySlug($schoolSlug);
+        $plan = $request->validate(['fee_plan' => 'required|in:term1,annual'])['fee_plan'];
+
+        $student = FormOneRegistrations::find($school, $reference);
+        if (! $student) {
+            return response()->json(['code' => 'not_found', 'message' => 'No Form One registration with this reference.'], 404);
+        }
+
+        $year = (int) ($student->registration['intake_year'] ?? 0);
+        $result = DB::transaction(function () use ($student, $year, $plan) {
+            $result = FormOneRegistrations::applyFees($student, $year, $plan);
+            if (! $result['locked']) {
+                $student->forceFill(['registration' => array_merge((array) $student->registration, ['fee_plan' => $plan])])->save();
+                FeeAccount::useCredit($student);
+            }
+
+            return $result;
+        });
+
+        if ($result['locked']) {
+            return response()->json([
+                'code' => 'already_paid',
+                'locked' => $result['locked'],
+                'message' => 'Money has been put on the second-term fees already: the school changes the plan.',
+            ] + FormOneRegistrations::summary($student->fresh()), 422);
+        }
+
+        return response()->json(['changed' => $result['added'] + $result['removed'] > 0] + FormOneRegistrations::summary($student->fresh()));
+    }
+
+    /**
+     * Copy the website's payments of one bill: verified ones are added to the
+     * bills at once (no SMS: the parent was told then), rejected ones are
+     * kept as not accepted, the rest wait for the bank's accountant.
+     */
+    private function movePayments(Student $student, array $payments, int $pocketSent): int
+    {
+        $known = Payment::withoutGlobalScope('school')->where('student_id', $student->id)
+            ->whereNotNull('external_id')->pluck('external_id')->flip();
+        $moved = 0;
+        $pocketBefore = $this->pocketPaid($student);
+
+        PocketMoney::$billNotices = false;
+        try {
+            foreach (collect($payments)->sortBy(fn ($p) => [$p['payment_date'], $p['external_id']]) as $p) {
+                if (isset($known[$p['external_id']])) {
+                    continue;
+                }
+                $who = trim(($p['reviewed_by'] ?? '').(! empty($p['reviewed_at']) ? ' on '.substr($p['reviewed_at'], 0, 10) : ''));
+                $payment = FormOneRegistrations::recordPayment($student, $p + [
+                    'note' => 'Recorded by a parent on the school website (Form One); moved from the website'
+                        .($p['status'] === 'verified' ? ', where it was verified'.($who ? ' by '.$who : '') : '')
+                        .($p['status'] === 'rejected' ? ', where it was not accepted'.(! empty($p['review_note']) ? ': '.$p['review_note'] : '') : '')
+                        .'.',
+                ]);
+
+                if ($p['status'] === 'verified') {
+                    FeeAccount::applyWebsitePayment($payment, null);
+                } elseif ($p['status'] === 'rejected') {
+                    $payment->forceFill(['status' => 'flagged'])->save();
+                }
+                $moved++;
+            }
+        } finally {
+            PocketMoney::$billNotices = true;
+        }
+
+        // Pocket money on the bill reaches the cashier once: what the website
+        // had not sent yet becomes a notice now.
+        $newOnBill = round($this->pocketPaid($student) - $pocketBefore, 2);
+        $toSend = round($newOnBill - max(0, $pocketSent - $pocketBefore), 2);
+        $bill = StudentBill::withoutGlobalScope('school')->where('student_id', $student->id)
+            ->where('category', FeeExtras::POCKET)->orderByDesc('id')->first();
+        if ($toSend > 0 && $bill) {
+            PocketMoney::billPaid($bill, 0, $toSend);
+        }
+
+        return $moved;
+    }
+
+    private function pocketPaid(Student $student): float
+    {
+        return (float) StudentBill::withoutGlobalScope('school')->where('student_id', $student->id)
+            ->where('category', FeeExtras::POCKET)->sum('amount_paid');
+    }
+}
