@@ -55,6 +55,7 @@ class Student extends Model
     protected $casts = [
         'billing_phones' => 'array',
         'registration' => 'array',
+        'cleared_at' => 'datetime',
     ];
 
     /** A Form One registration from the school website, not admitted yet (App\Services\FormOneRegistrations). */

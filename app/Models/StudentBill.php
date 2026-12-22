@@ -43,7 +43,12 @@ class StudentBill extends Model
             if ($bill->category === \App\Services\FeeExtras::POCKET && $bill->wasChanged('amount_paid')) {
                 \App\Services\PocketMoney::billPaid($bill, (float) $bill->getOriginal('amount_paid'), (float) $bill->amount_paid);
             }
+            // Paying the first term clears the student to report (a Form One registration is admitted).
+            if ($bill->wasRecentlyCreated || $bill->wasChanged(['balance', 'total_amount', 'amount_paid'])) {
+                \App\Services\FirstTermClearance::queue($bill->student_id);
+            }
         });
+        static::deleted(fn (self $bill) => \App\Services\FirstTermClearance::queue($bill->student_id));
     }
 
     // Relationships

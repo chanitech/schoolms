@@ -99,6 +99,10 @@ class FeeAccount
                     default => 'counted',
                 },
             ])->all(),
+            // Cleared to report: the year's first-term fees and older debt paid (FirstTermClearance).
+            'clearance' => FirstTermClearance::status($student, FirstTermClearance::yearFor($student), $bills) + [
+                'cleared_at' => $student->cleared_at?->toIso8601String(),
+            ],
             'totals' => [
                 'billed' => (float) $bills->sum('total_amount'),
                 'paid' => (float) $bills->sum('amount_paid'),

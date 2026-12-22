@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AcademicSession;
 use App\Models\Bill;
+use App\Models\Enrollment;
 use App\Models\Guardian;
 use App\Models\Payment;
 use App\Models\School;
@@ -389,6 +390,9 @@ class FormOneRegistrations
                 'reference' => $student->form_one_reference,
                 'status' => $student->isRegistration() ? 'registered' : 'admitted',
                 'admission_no' => $student->admission_no,
+                'admitted_on' => $student->isRegistration() || ! $student->admission_date ? null : \Illuminate\Support\Carbon::parse($student->admission_date)->format('Y-m-d'),
+                // Paying the first term admits the student (FirstTermClearance).
+                'first_term_remaining' => FirstTermClearance::status($student, $year)['remaining'],
                 'class' => $student->class->name ?? null,
                 'intake_year' => $year,
                 'fee_plan' => $plan,
@@ -481,6 +485,18 @@ class FormOneRegistrations
         // Payments made before admission belong to the student's class from now on.
         Payment::withoutGlobalScope('school')->where('student_id', $student->id)->whereNull('class_id')
             ->update(['class_id' => $class->id]);
+
+        // An enrollment in the intake year, which marks, results and attendance go by.
+        $session = $student->academicSession()->withoutGlobalScope('school')->first()
+            ?? (isset($student->registration['intake_year']) ? self::session(School::find($student->school_id), (int) $student->registration['intake_year']) : null);
+        if ($session) {
+            $enrollment = Enrollment::withoutGlobalScope('school')->firstOrNew(['student_id' => $student->id, 'academic_session_id' => $session->id]);
+            $enrollment->forceFill(['school_id' => $student->school_id, 'class_id' => $class->id, 'status' => $enrollment->status ?: 'active']);
+            if (! $enrollment->exists) {
+                $enrollment->roll_no = Enrollment::withoutGlobalScope('school')->where('class_id', $class->id)->where('academic_session_id', $session->id)->count() + 1;
+            }
+            $enrollment->save();
+        }
 
         return $student;
     }

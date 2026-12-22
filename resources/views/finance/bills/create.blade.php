@@ -68,6 +68,18 @@
                 <small class="form-text text-muted">The bill is given to the students in this class now. Students added to the class later do not get it, so add a class's students before billing it.</small>
             </div>
 
+@php($termValue = null)
+            <div class="form-group mb-3">
+                <label for="term">Term</label>
+                <select name="term" id="term" class="form-control" style="max-width: 360px">
+                    <option value="">Whole year (or as the title says)</option>
+                    <option value="1" {{ old('term', $termValue) == '1' ? 'selected' : '' }}>First term</option>
+                    <option value="2" {{ old('term', $termValue) == '2' ? 'selected' : '' }}>Second term</option>
+                </select>
+                <small class="form-text text-muted">Students are <strong>cleared to report</strong> (and Form One registrations admitted) once the year's first-term bills and any older debt are paid; second-term bills do not count. Left empty, a title such as "School Fees Term 2" sets it; a whole-year bill must be paid in full.
+                For Form One fees, parents may pay the first term only and add the second term later.</small>
+            </div>
+
             <div class="card card-outline card-warning mb-3">
                 <div class="card-body py-2">
                     <div class="custom-control custom-checkbox">
@@ -78,15 +90,6 @@
                         For the Form One registrations made on the school website (Students → Form One registrations), not for the students in the class now.
                         Choose the Form One class above. Each registration of the year gets it, and so does every new one.
                     </small>
-                    <div class="form-group mb-1" id="term-field">
-                        <label for="term" class="mb-1">Term</label>
-                        <select name="term" id="term" class="form-control form-control-sm" style="max-width: 320px">
-                            <option value="">Whole year (or as the title says)</option>
-                            <option value="1" {{ old('term') == '1' ? 'selected' : '' }}>First term</option>
-                            <option value="2" {{ old('term') == '2' ? 'selected' : '' }}>Second term</option>
-                        </select>
-                        <small class="form-text text-muted">Parents may pay the first term only: second-term fees are added when they add the second term. Left empty, a title such as "School Fees Term 2" sets it.</small>
-                    </div>
                 </div>
             </div>
 

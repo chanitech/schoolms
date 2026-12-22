@@ -64,6 +64,18 @@
                 <input type="date" name="due_date" class="form-control" value="{{ old('due_date', $bill->due_date?->format('Y-m-d')) }}">
             </div>
 
+@php($termValue = $bill->term)
+            <div class="form-group mb-3">
+                <label for="term">Term</label>
+                <select name="term" id="term" class="form-control" style="max-width: 360px">
+                    <option value="">Whole year (or as the title says)</option>
+                    <option value="1" {{ old('term', $termValue) == '1' ? 'selected' : '' }}>First term</option>
+                    <option value="2" {{ old('term', $termValue) == '2' ? 'selected' : '' }}>Second term</option>
+                </select>
+                <small class="form-text text-muted">Students are <strong>cleared to report</strong> (and Form One registrations admitted) once the year's first-term bills and any older debt are paid; second-term bills do not count. Left empty, a title such as "School Fees Term 2" sets it; a whole-year bill must be paid in full.
+                For Form One fees, parents may pay the first term only and add the second term later.</small>
+            </div>
+
             <button type="submit" class="btn btn-primary">Update Bill</button>
         </form>
     </div>

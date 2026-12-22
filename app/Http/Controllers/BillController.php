@@ -108,6 +108,8 @@ class BillController extends Controller
             'due_date'            => $validated['due_date'] ?? null,
             'class_id'            => $validated['class_id'],
             'academic_session_id' => $validated['academic_session_id'],
+            // The first term's bills decide who is cleared to report (App\Services\FirstTermClearance).
+            'term'                => $validated['term'] ?? FormOneRegistrations::termFromTitle($validated['title'], $validated['description'] ?? null),
         ]);
 
         [$creditStudents, $creditUsed] = $this->assign($bill, $students);
@@ -263,9 +265,8 @@ class BillController extends Controller
                 'due_date'            => $validated['due_date'] ?? null,
                 'class_id'            => $validated['class_id'],
                 'academic_session_id' => $validated['academic_session_id'],
-            ] + ($bill->for_new_students ? [
                 'term'                => $validated['term'] ?? FormOneRegistrations::termFromTitle($validated['title'], $validated['description'] ?? null),
-            ] : []));
+            ]);
 
             // Each student's bill follows the new amount and due date; what
             // they paid is kept, so their balance moves by the difference.
