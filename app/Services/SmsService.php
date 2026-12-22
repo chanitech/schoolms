@@ -68,7 +68,11 @@ class SmsService
         }
 
         try {
+            // Asked exactly like the school website's sender, which works
+            // with the same keys: JSON answers, a short wait to connect.
             $response = Http::withBasicAuth($apiKey, $secretKey)
+                ->acceptJson()
+                ->connectTimeout(5)
                 ->timeout(20)
                 ->post(self::ENDPOINT, [
                     'source_addr' => $sourceAddr,
