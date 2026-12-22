@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\SmsLog;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -80,10 +81,10 @@ class SmsService
                     ])->all(),
                 ]);
 
-            $body = $response->json();
-            $success = $response->successful() && (($body['successful'] ?? false) === true);
+            $body = (array) ($response->json() ?? []);
+            $success = $response->successful() && (($body['successful'] ?? false) === true || (int) ($body['code'] ?? 0) === 100);
             $status = $success ? 'sent' : 'failed';
-            $error = $success ? null : ($body['message'] ?? 'Beem API request failed (HTTP ' . $response->status() . ')');
+            $error = $success ? null : self::explain($response, (string) $sourceAddr);
             $requestId = $body['request_id'] ?? null;
 
             foreach ($valid as $v) {
@@ -103,6 +104,35 @@ class SmsService
             }
             return ['batch_id' => $batchId, 'sent' => 0, 'invalid' => $invalidCount, 'failed' => count($valid), 'error' => $e->getMessage()];
         }
+    }
+
+    /**
+     * What Beem said went wrong, with what to do for the common cases. Beem
+     * answers {code, message}, sometimes inside "data"; a sender name that
+     * is not Active on the keys' Beem account is the usual reason a send
+     * fails while the credit still reads fine.
+     */
+    public static function explain(Response $response, string $sender): string
+    {
+        $body = (array) ($response->json() ?? []);
+        $code = (int) (data_get($body, 'code') ?? data_get($body, 'data.code') ?? 0);
+        $message = data_get($body, 'message') ?? data_get($body, 'data.message') ?? data_get($body, 'error');
+        $message = is_string($message) && trim($message) !== '' ? trim($message) : null;
+
+        $advice = match ($code) {
+            111, 121 => "The sender name {$sender} is not active on this Beem account. In Beem open SMS > Sender IDs: use a name that shows Active there (SMS > Automatic SMS > Sender name, or BEEM_SENDER_ID in .env).",
+            102      => 'There is not enough SMS credit on Beem. Buy more credit on engage.beem.africa.',
+            101, 115 => 'The phone number was not accepted.',
+            120      => 'The Beem API key or secret in the server\'s .env file is wrong.',
+            default  => null,
+        };
+
+        if ($message === null) {
+            $raw = trim((string) preg_replace('/\s+/', ' ', strip_tags($response->body())));
+            $message = 'Beem answered with HTTP ' . $response->status() . ($raw !== '' ? ': ' . Str::limit($raw, 150) : '.');
+        }
+
+        return trim(rtrim($message, '.') . ($code ? " (Beem code {$code}, sender {$sender})" : " (sender {$sender})") . '. ' . ($advice ?? ''));
     }
 
     public function sendSingle(string $phone, string $message, string $category = 'custom', ?string $name = null, ?string $dedupeKey = null): array
