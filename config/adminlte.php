@@ -341,6 +341,12 @@ return [
                 'icon'  => 'fas fa-database',
                 'can'   => 'is-super-admin',
             ],
+            [
+                'text'  => 'Server check',
+                'route' => 'super.server.index',
+                'icon'  => 'fas fa-tachometer-alt',
+                'can'   => 'is-super-admin',
+            ],
         ],
     ],
     // AI Tools

@@ -68,6 +68,7 @@ class GuardianLoginController extends Controller
             ]);
         }
 
+        PhoneLogin::rehashIfNeeded($user, $result['password']);
         Auth::login($user, $request->boolean('remember'));
 
         $request->session()->regenerate();

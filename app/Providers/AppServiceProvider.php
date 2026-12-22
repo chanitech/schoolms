@@ -2,8 +2,12 @@
 
 namespace App\Providers;
 
+use App\Support\PhoneNumber;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -17,6 +21,15 @@ class AppServiceProvider extends ServiceProvider
         // is AdminLTE/Bootstrap 4 — without this, the prev/next arrows
         // render as giant unstyled SVGs under every table.
         \Illuminate\Pagination\Paginator::useBootstrapFour();
+
+        // The old parent sign-in form (/guardian/login). Mobile networks put
+        // many phones behind one internet address, so 10 a minute per
+        // address turned parents away when many signed in at once: count per
+        // phone number and address, with a wide cap per address.
+        RateLimiter::for('parent-login', fn (Request $request) => [
+            Limit::perMinute(10)->by('parent-login:'.(PhoneNumber::key($request->input('phone')) ?? '-').'|'.$request->ip()),
+            Limit::perMinute(300)->by('parent-login-ip:'.$request->ip()),
+        ]);
 
         // Gate for super-admin menu visibility (used by AdminLTE `can` key)
         // Super Admin passes every permission and gate check in the system.
