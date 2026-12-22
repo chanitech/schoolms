@@ -46,6 +46,14 @@
                                 <small class="text-muted">Suggested: the next number in the school's series ({{ $suggested }}). Change it if the office gives another.</small>
                             @endif
                         </div>
+                        @unless($student->date_of_birth)
+                            <div class="form-group">
+                                <label for="date_of_birth">Date of birth</label>
+                                <input type="date" name="date_of_birth" id="date_of_birth" class="form-control @error('date_of_birth') is-invalid @enderror" value="{{ old('date_of_birth') }}" required>
+                                <small class="text-muted">The parent's form did not give it (the website's first bills did not ask).</small>
+                                @error('date_of_birth')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            </div>
+                        @endunless
                         <div class="form-group">
                             <label for="admission_date">Admission date</label>
                             <input type="date" name="admission_date" id="admission_date" class="form-control" value="{{ old('admission_date', now()->toDateString()) }}" required>

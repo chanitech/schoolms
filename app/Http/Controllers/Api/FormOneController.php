@@ -58,7 +58,8 @@ class FormOneController extends Controller
             'student.last_name' => 'nullable|string|max:80',
             'student.full_name' => 'required_without:student.first_name|nullable|string|max:200',
             'student.gender' => 'required|string|max:20',
-            'student.date_of_birth' => 'required|date',
+            // The website's first bills did not ask for it: the school adds it when admitting.
+            'student.date_of_birth' => 'nullable|date',
             'student.birth_region' => 'nullable|string|max:80',
             'student.religion' => 'nullable|string|max:80',
             'father' => 'nullable|array',
@@ -82,8 +83,8 @@ class FormOneController extends Controller
             'address.po_box' => 'nullable|string|max:60',
             // Details older bills had (primary school, health notes...), kept as they were.
             'previous' => 'nullable|array',
-            'previous.*' => 'nullable|string|max:500',
-            'notes' => 'nullable|string|max:2000',
+            'previous.*' => 'nullable|string|max:2000',
+            'notes' => 'nullable|string|max:5000',
             'fee_plan' => 'nullable|in:term1,annual',
             'language' => 'nullable|in:en,sw',
             'submitted_at' => 'nullable|date',

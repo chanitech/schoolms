@@ -46,7 +46,7 @@
                         {!! $line('Intake year', $reg['intake_year'] ?? null) !!}
                         {!! $line('Fees', $planName) !!}
                         {!! $line('Gender', $student->gender_label) !!}
-                        {!! $line('Date of birth', $student->date_of_birth ? \Carbon\Carbon::parse($student->date_of_birth)->format('d M Y') : null) !!}
+                        {!! $line('Date of birth', $student->date_of_birth ? \Carbon\Carbon::parse($student->date_of_birth)->format('d M Y') : 'Not given (asked when admitting)') !!}
                         {!! $line('Place of birth', $reg['birth_region'] ?? null) !!}
                         {!! $line('Religion', $reg['religion'] ?? null) !!}
                         {!! $line('Registered on', ! empty($reg['submitted_at']) ? \Carbon\Carbon::parse($reg['submitted_at'])->format('d M Y H:i') : $student->created_at?->format('d M Y H:i')) !!}

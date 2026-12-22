@@ -200,7 +200,8 @@ class FormOneRegistrations
                     'middle_name' => $middle,
                     'last_name' => $last,
                     'gender' => self::gender($data['student']['gender'] ?? null),
-                    'date_of_birth' => $data['student']['date_of_birth'],
+                    // A birth date the website does not have never clears one the school entered.
+                    'date_of_birth' => ($data['student']['date_of_birth'] ?? null) ?: $student?->date_of_birth,
                 ];
             }
 
@@ -468,9 +469,9 @@ class FormOneRegistrations
      * Admit a registration: it gets its class (Form One stream) and admission
      * number and becomes an active student. Its bills and payments stay.
      */
-    public static function admit(Student $student, SchoolClass $class, string $admissionNo, ?string $date = null): Student
+    public static function admit(Student $student, SchoolClass $class, string $admissionNo, ?string $date = null, ?string $dateOfBirth = null): Student
     {
-        $student->forceFill([
+        $student->forceFill(array_filter(['date_of_birth' => $dateOfBirth]) + [
             'admission_no' => trim($admissionNo),
             'class_id' => $class->id,
             'status' => 'active',
