@@ -1,8 +1,9 @@
 {{--
     Phone menu (config/mobile_menu.php, App\Support\MobileMenu): a button bar
     at the bottom and a full-screen grid of large buttons, built from the
-    sidebar's own items so each person sees only what they may open. Shown
-    below the md breakpoint only; tablets and computers keep the sidebar.
+    sidebar's own items so each person sees only what they may open, styled
+    as the desktop sidebar (public/css/mobile-menu.css). Shown below the md
+    breakpoint only; tablets and computers keep the sidebar.
 --}}
 @php($mm = \App\Support\MobileMenu::build($adminlte->menu('sidebar')))
 @if($mm['tree'])
@@ -18,7 +19,7 @@
         </a>
     @endforeach
     <button type="button" class="mm-bar-btn mm-bar-menu" data-mm-toggle aria-controls="mm-panel" aria-expanded="false">
-        <i class="fas fa-th-large" aria-hidden="true"></i><span>Menu</span>
+        <i class="fas fa-bars" aria-hidden="true"></i><span>Menu</span>
     </button>
 </nav>
 
@@ -59,9 +60,11 @@
             <div class="mm-grid">
                 @foreach($mm['links'] as $link)
                     <a href="{{ $link['href'] }}" class="mm-tile" data-mm-text="{{ mb_strtolower(trim($link['text'] . ' ' . $link['sub'] . ' ' . $link['trail'])) }}" @if($link['target']) target="{{ $link['target'] }}" @endif>
-                        <span class="mm-ico"><i class="{{ $link['icon'] }}" aria-hidden="true"></i></span>
-                        <span class="mm-label">{{ $link['text'] }}</span>
-                        @if($link['sub'] || $link['trail'])<small class="mm-trail">{{ $link['sub'] ?: $link['trail'] }}</small>@endif
+                        <i class="mm-ico {{ $link['icon'] }}" aria-hidden="true"></i>
+                        <span class="mm-text">
+                            <span class="mm-label">{{ $link['text'] }}</span>
+                            @if($link['sub'] || $link['trail'])<small class="mm-trail">{{ $link['sub'] ?: $link['trail'] }}</small>@endif
+                        </span>
                     </a>
                 @endforeach
             </div>
