@@ -14,6 +14,7 @@
 @section('content')
 <div class="container-fluid">
     @include('partials.flash')
+    @include('sms.partials.credit')
 
     <div class="card card-outline card-primary shadow-sm">
         <div class="card-body py-2">
