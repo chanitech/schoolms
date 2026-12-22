@@ -179,9 +179,11 @@ class FormOneRegistrationController extends Controller
             'class_id' => ['required', Rule::exists('school_classes', 'id')->where('school_id', $schoolId)],
             'admission_no' => ['required', 'string', 'max:50', Rule::unique('students', 'admission_no')->where('school_id', $schoolId)],
             'admission_date' => 'required|date',
-        ], [], ['admission_no' => 'admission number', 'class_id' => 'class']);
+            // Registrations moved from the website's first bills may have none: every admitted student needs one.
+            'date_of_birth' => [$student->date_of_birth ? 'nullable' : 'required', 'date', 'before:today'],
+        ], [], ['admission_no' => 'admission number', 'class_id' => 'class', 'date_of_birth' => 'date of birth']);
 
-        FormOneRegistrations::admit($student, SchoolClass::findOrFail($data['class_id']), $data['admission_no'], $data['admission_date']);
+        FormOneRegistrations::admit($student, SchoolClass::findOrFail($data['class_id']), $data['admission_no'], $data['admission_date'], $data['date_of_birth'] ?? null);
 
         return redirect()->route('form-one.registrations.show', $student->id)
             ->with('success', $student->full_name.' admitted to '.$student->fresh('class')->class?->name.' with admission number '.$data['admission_no'].'. The student is now in the class lists; the bills and payments stay on the account.');

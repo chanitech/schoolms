@@ -339,6 +339,32 @@ class FormOneRegistrationsTest extends TestCase
         $this->send($this->form())->assertOk()->assertJsonPath('registration.status', 'admitted')->assertJsonPath('registration.admission_no', 'KASS/2026/0143');
     }
 
+    public function test_a_first_website_bill_without_a_birth_date_moves_and_the_date_is_asked_when_admitting(): void
+    {
+        $form = $this->form(['reference' => 'KASS-F1-2027-0001']);
+        unset($form['student']['date_of_birth']);
+        $this->send($form)->assertCreated();
+        $student = $this->registration('KASS-F1-2027-0001');
+        $this->assertNull($student->date_of_birth);
+        $office = $this->staff('registrar', ['view students', 'edit students']);
+
+        $this->actingAs($office)->get(route('form-one.registrations.show', $student->id))->assertOk()->assertSee('Not given (asked when admitting)');
+        $this->actingAs($office)->get(route('form-one.registrations.admit', $student->id))->assertOk()->assertSee('name="date_of_birth"', false);
+        $this->actingAs($office)->post(route('form-one.registrations.admit.store', $student->id), [
+            'class_id' => $this->form1->id, 'admission_no' => 'KASS/2027/0001', 'admission_date' => '2027-01-11',
+        ])->assertSessionHasErrors('date_of_birth');
+        $this->assertTrue($student->fresh()->isRegistration());
+
+        // The website sending the bill again without a date does not clear one the school entered.
+        $this->actingAs($office)->post(route('form-one.registrations.admit.store', $student->id), [
+            'class_id' => $this->form1->id, 'admission_no' => 'KASS/2027/0001', 'admission_date' => '2027-01-11', 'date_of_birth' => '2013-08-09',
+        ])->assertRedirect(route('form-one.registrations.show', $student->id));
+        $this->send($form)->assertOk();
+        $admitted = Student::withoutGlobalScope('school')->where('admission_no', 'KASS/2027/0001')->sole();
+        $this->assertSame('2013-08-09', \Carbon\Carbon::parse($admitted->date_of_birth)->toDateString());
+        $this->assertSame('active', $admitted->status);
+    }
+
     public function test_fee_reminders_leave_registrations_out(): void
     {
         $this->school->update(['sms_settings' => ['fee_reminder' => true, 'reminder_days' => 3, 'language' => 'sw']]);
