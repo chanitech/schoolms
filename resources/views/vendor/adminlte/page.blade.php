@@ -4,6 +4,7 @@
 @inject('preloaderHelper', 'JeroenNoten\LaravelAdminLte\Helpers\PreloaderHelper')
 
 @section('adminlte_css')
+    <link rel="stylesheet" href="{{ asset('css/mobile-menu.css') }}?v={{ filemtime(public_path('css/mobile-menu.css')) }}">
     @stack('css')
     @yield('css')
 @stop
@@ -42,6 +43,11 @@
         {{-- Footer --}}
         @include('adminlte::partials.footer.footer')
 
+        {{-- Phone menu: a button bar and a grid of buttons from the sidebar's own items --}}
+        @auth
+            @include('partials.mobile-menu')
+        @endauth
+
         {{-- Right Control Sidebar --}}
         @if($layoutHelper->isRightSidebarEnabled())
             @include('adminlte::partials.sidebar.right-sidebar')
@@ -51,6 +57,7 @@
 @stop
 
 @section('adminlte_js')
+    <script src="{{ asset('js/mobile-menu.js') }}?v={{ filemtime(public_path('js/mobile-menu.js')) }}" defer></script>
     @stack('js')
     @yield('js')
 @stop
