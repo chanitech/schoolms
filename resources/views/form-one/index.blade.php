@@ -9,6 +9,20 @@
 @section('content')
     @include('partials.flash')
 
+    @if (empty($fees['fees']))
+        <div class="alert alert-warning">
+            <h5 class="mb-1"><i class="fas fa-exclamation-triangle"></i> No Form One fees for {{ $year }} yet</h5>
+            The school website cannot send its Form One registrations here until they exist. Create each fee under
+            <a href="{{ route('finance.bills.create') }}" class="text-dark"><strong>Fees &amp; Payments → Class Bills → Create</strong></a>:
+            class Form One, academic year {{ $fees['session'] ?? $year }}, tick <strong>"Form One fee for new students of this academic year"</strong>
+            and choose the term (for example "School Fees Term 1" first term, "School Fees Term 2" second term).
+            Then, on the website, the super administrator opens Admin → Form One in ShulePRO and switches on, which moves the website's bills here.
+            @unless ($fees['session'])
+                <br>There is no academic year named {{ $year }} yet: create it first under Academic Sessions.
+            @endunless
+        </div>
+    @endif
+
     <div class="row">
         <div class="col-sm-4 col-12">
             <a href="{{ request()->fullUrlWithQuery(['status' => 'registered', 'page' => null]) }}" class="info-box mb-3 text-dark {{ $status === 'registered' ? 'bg-warning' : '' }}">

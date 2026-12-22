@@ -289,6 +289,16 @@ class FormOneRegistrationsTest extends TestCase
         $this->actingAs($treasurer)->get(route('finance.bills.index'))->assertOk()->assertSee('New Form One · term 2');
     }
 
+    public function test_the_list_says_when_the_year_has_no_form_one_fees(): void
+    {
+        Bill::withoutGlobalScope('school')->where('for_new_students', true)->delete();
+        $office = $this->staff('registrar', ['view students', 'edit students']);
+
+        $this->actingAs($office)->get(route('form-one.registrations.index', ['year' => 2027]))->assertOk()
+            ->assertSee('No Form One fees for 2027 yet')
+            ->assertSee('Form One fee for new students of this academic year');
+    }
+
     public function test_the_school_sees_corrects_and_admits_a_registration(): void
     {
         Student::factory()->create(['school_id' => $this->school->id, 'admission_no' => 'KASS/2026/0141', 'class_id' => $this->form1->id, 'academic_session_id' => null, 'phone' => null, 'status' => 'active']);
@@ -298,7 +308,8 @@ class FormOneRegistrationsTest extends TestCase
         $office = $this->staff('registrar', ['view students', 'edit students']);
 
         $this->actingAs($office)->get(route('form-one.registrations.index'))->assertOk()
-            ->assertSee('F1-2027-AB12CD')->assertSee('Neema Joseph Mwakalinga')->assertSee('Rehema Mwakalinga');
+            ->assertSee('F1-2027-AB12CD')->assertSee('Neema Joseph Mwakalinga')->assertSee('Rehema Mwakalinga')
+            ->assertDontSee('No Form One fees for 2027');
         $this->actingAs($office)->get(route('form-one.registrations.show', $student->id))->assertOk()
             ->assertSee('School Fees Term 1')->assertSee('Mbeya / Tunduma')->assertSee('Joseph Mwakalinga');
         $this->actingAs($office)->get(route('students.index'))->assertOk()->assertDontSee('Mwakalinga');
