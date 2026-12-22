@@ -79,7 +79,10 @@ class FormOneRegistrationController extends Controller
             ->selectRaw("SUM(status = 'registered') as registered, SUM(status != 'registered') as admitted, COUNT(*) as total")
             ->first();
 
-        return view('form-one.index', compact('registrations', 'years', 'year', 'status', 'counts'));
+        // Without the year's Form One fees the website cannot send its registrations here.
+        $fees = FormOneRegistrations::feeList(app('currentSchool'), $year);
+
+        return view('form-one.index', compact('registrations', 'years', 'year', 'status', 'counts', 'fees'));
     }
 
     public function show(int $id)
