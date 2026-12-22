@@ -16,8 +16,8 @@
         @yield('content_top_nav_left')
 
         @if(auth()->user()?->isSuperAdmin() && app()->bound('currentSchool'))
-            <li class="nav-item d-flex align-items-center ml-2">
-                <span class="badge badge-warning">Super Admin: {{ app('currentSchool')->name }}</span>
+            <li class="nav-item d-flex align-items-center ml-2 sa-school">
+                <span class="badge badge-warning" title="Super Admin: {{ app('currentSchool')->name }}"><span class="d-none d-sm-inline">Super Admin: </span>{{ app('currentSchool')->name }}</span>
                 <form action="{{ route('super.schools.leave') }}" method="POST" class="ml-2 mb-0">
                     @csrf
                     <button class="btn btn-xs btn-default">All Schools</button>
