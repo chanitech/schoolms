@@ -155,6 +155,9 @@ class StudentFeesController extends Controller
             'year' => 'required|integer|min:2020|max:2100',
             'uses_bus' => 'required|boolean',
             'uses_shop' => 'required|boolean',
+            // Pocket money on the account; left out by older websites (nothing changes).
+            'uses_pocket' => 'nullable|boolean',
+            'pocket_amount' => 'nullable|required_if:uses_pocket,true,1|integer|min:1000|max:5000000',
         ]);
         $bus = $request->boolean('uses_bus') ? $request->validate([
             'bus' => 'required|array',
@@ -187,6 +190,9 @@ class StudentFeesController extends Controller
             'bus' => FeeExtras::busBill($year, $bus),
             'shop' => FeeExtras::shopBill($year, $items),
         ]);
+        if ($result['ok'] && array_key_exists('uses_pocket', $data) && $data['uses_pocket'] !== null) {
+            $result['changes']['pocket'] = FeeExtras::setPocket($student, $year, $request->boolean('uses_pocket') ? (int) $data['pocket_amount'] : null);
+        }
         if (! $result['ok']) {
             return response()->json([
                 'code' => 'already_paid',
@@ -201,6 +207,6 @@ class StudentFeesController extends Controller
             'changes' => $result['changes'],
         ]);
 
-        return response()->json(['changes' => $result['changes']] + FeeAccount::summary($student));
+        return response()->json(['changes' => $result['changes']] + FeeAccount::summary($student) + ['pocket' => \App\Services\PocketMoney::summary($student)]);
     }
 }

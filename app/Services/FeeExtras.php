@@ -17,9 +17,12 @@ use Illuminate\Support\Facades\DB;
 class FeeExtras
 {
     /** Order in which payments fill a student's bills of one due date. */
-    public const RANK = [null => 0, 'bus' => 1, 'shop' => 2];
+    public const RANK = [null => 0, 'bus' => 1, 'shop' => 2, 'pocket' => 3];
 
     public const CATEGORIES = ['bus', 'shop'];
+
+    /** Pocket money put on the account: paid last, then handed to the cashier. */
+    public const POCKET = 'pocket';
 
     public static function current(Student $student, string $category, int $year): ?StudentBill
     {
@@ -85,6 +88,62 @@ class FeeExtras
             'amount' => (float) $items->sum('subtotal'),
             'details' => ['year' => $year, 'items' => $items->all(), 'source' => FeeAccount::SOURCE_WEBSITE],
         ];
+    }
+
+    /**
+     * The pocket money the parent wants on the account for the year. Only
+     * the bill with no money on it yet is changed (null removes it); paid
+     * pocket money bills stay, so a parent can add more during the year.
+     *
+     * @return string created, updated, removed or unchanged
+     */
+    public static function setPocket(Student $student, int $year, ?int $amount): string
+    {
+        return DB::transaction(function () use ($student, $year, $amount) {
+            $open = StudentBill::withoutGlobalScope('school')
+                ->where('student_id', $student->id)
+                ->where('category', self::POCKET)
+                ->lockForUpdate()
+                ->get()
+                ->first(fn (StudentBill $b) => (int) ($b->details['year'] ?? 0) === $year && ! self::locked($b));
+            $amount = $amount && $amount > 0 ? $amount : null;
+
+            if (! $open && ! $amount) {
+                return 'unchanged';
+            }
+            if (! $amount) {
+                $open->delete();
+
+                return 'removed';
+            }
+            if ($open && round((float) $open->total_amount, 2) === round((float) $amount, 2)) {
+                return 'unchanged';
+            }
+
+            $title = "Pocket money {$year}";
+            $details = ['year' => $year, 'source' => FeeAccount::SOURCE_WEBSITE];
+            if ($open) {
+                $open->forceFill(['notes' => $title, 'details' => $details, 'total_amount' => $amount]);
+                FeeAccount::refresh($open);
+
+                return 'updated';
+            }
+
+            StudentBill::withoutGlobalScope('school')->create([
+                'school_id' => $student->school_id,
+                'student_id' => $student->id,
+                'bill_id' => null,
+                'category' => self::POCKET,
+                'details' => $details,
+                'total_amount' => $amount,
+                'amount_paid' => 0,
+                'balance' => $amount,
+                'status' => 'unpaid',
+                'notes' => $title,
+            ]);
+
+            return 'created';
+        });
     }
 
     /** Whether a bill already holds what was asked (same route and period, or the same items). */
