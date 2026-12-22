@@ -37,7 +37,7 @@
                     $items = [
                         'absence'      => ['fas fa-user-times', 'Absent from school', 'When a student is marked <b>Absent</b> in today\'s register, their parent gets an SMS. Sent once per student per day.'],
                         'results'      => ['fas fa-poll', 'Results published', 'When the head of school publishes an exam, parents of students in that exam get one SMS.'],
-                        'receipt'      => ['fas fa-receipt', 'Payment receipt', 'When a payment is recorded, the parent gets the amount, the remaining balance and the receipt number.'],
+                        'receipt'      => ['fas fa-receipt', 'Payment receipt', 'When a payment is recorded, the parent gets the amount, the remaining balance and the receipt number. When the payment completes the first term (Students → Cleared to report), the same SMS says the student may report.'],
                         'fee_reminder' => ['fas fa-bell', 'Fee reminders', 'Each morning at 08:00, parents with an unpaid balance get a reminder before the due date and on the due date. Only bills with a due date are reminded: set it when you make or edit a class bill.'],
                         'not_accepted' => ['fas fa-times-circle', 'Payment not accepted', 'When the accountant flags a payment a parent recorded on the school website, the parent is told, with the reason you write when flagging it.'],
                         'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website, the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it.'],

@@ -378,6 +378,7 @@ return [
         'submenu' => [
             ['text' => 'Students',   'url' => 'students',    'icon' => 'fas fa-user-graduate',  'can' => 'view students'],
             ['text' => 'Form One registrations', 'url' => 'form-one-registrations', 'icon' => 'fas fa-user-plus', 'can' => 'view students'],
+            ['text' => 'Cleared to report', 'url' => 'clearance', 'icon' => 'fas fa-user-check', 'can' => 'view students'],
             ['text' => 'Guardians',  'url' => 'guardians',   'icon' => 'fas fa-users',          'can' => 'view guardians'],
             ['text' => 'Enrollments','url' => 'enrollments', 'icon' => 'fas fa-clipboard-list', 'can' => 'view enrollments'],
             ['text' => 'Student Attendance', 'url' => 'student-attendance', 'icon' => 'fas fa-user-check', 'can' => 'is-class-coordinator'],

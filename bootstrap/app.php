@@ -59,5 +59,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('finance:mark-overdue-tasks')->dailyAt('00:00');
         // Fee reminder SMS to parents each morning (schools that switched it on)
         $schedule->command('sms:fee-reminders')->dailyAt('08:00')->withoutOverlapping();
+        // Students whose first-term fees are paid: cleared to report, Form One admitted.
+        $schedule->command('fees:clearance')->dailyAt('05:30')->withoutOverlapping();
     })
     ->create();

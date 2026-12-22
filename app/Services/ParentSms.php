@@ -69,6 +69,9 @@ class ParentSms
             'admitted_short' => 'Mzazi, {student} amepokelewa {class}. Namba ya usajili: {adm}. {school}',
             'admitted_staff' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class} na {by}. Kidato cha Kwanza {year}: {admitted} kati ya {total} wamepokelewa.',
             'admitted_staff_short' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class}. Kidato cha Kwanza {year}: {admitted}/{total} wamepokelewa.',
+            'admitted_staff_auto' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class} baada ya kulipa muhula wa kwanza. Kidato cha Kwanza {year}: {admitted}/{total}.',
+            'receipt_cleared' => 'Tumepokea TZS {amount} kwa {student}. Ada ya muhula wa kwanza {year} imekamilika; anaruhusiwa kuripoti {class}. Risiti #{receipt}. {school}',
+            'receipt_cleared_short' => 'Tumepokea TZS {amount} kwa {student}. Muhula wa kwanza {year} umelipwa; anaruhusiwa kuripoti. {school}',
             'balance'      => 'Mzazi, salio la ada ya {student} ({class}) ni TZS {balance}. {pay} {school}',
             'balance_short' => 'Mzazi, salio la ada ya {student} ni TZS {balance}. {pay} {school}',
         ],
@@ -89,6 +92,9 @@ class ParentSms
             'admitted_short' => 'Dear parent, {student} is admitted to {class}. Admission number: {adm}. {school}',
             'admitted_staff' => 'New student: {student} ({adm}) admitted to {class} by {by}. Form One {year}: {admitted} of {total} admitted.',
             'admitted_staff_short' => 'New student: {student} ({adm}) admitted to {class}. Form One {year}: {admitted}/{total} admitted.',
+            'admitted_staff_auto' => 'New student: {student} ({adm}) admitted to {class} after paying the first term. Form One {year}: {admitted}/{total}.',
+            'receipt_cleared' => 'Received TZS {amount} for {student}. First term {year} fees are paid: may report to {class}. Receipt #{receipt}. {school}',
+            'receipt_cleared_short' => 'Received TZS {amount} for {student}. First term {year} paid: may report to school. {school}',
             'balance'      => 'Dear parent, the fee balance of {student} ({class}) is TZS {balance}. {pay} {school}',
             'balance_short' => 'Dear parent, the fee balance of {student} is TZS {balance}. {pay} {school}',
         ],
@@ -284,6 +290,16 @@ class ParentSms
         $guardian = $payment->student?->guardian;
         if (! $guardian?->phone) return 0;
 
+        // Did this payment clear the first term (FirstTermClearance)? Checked
+        // first, so the same one SMS can say the student may report.
+        $clearance = FirstTermClearance::changedNow($payment->student);
+        if ($clearance) {
+            $payment->student->refresh()->load('class');
+            if ($clearance === 'admitted' && $this->alreadySent("admitted:{$payment->student->id}")) {
+                return 0;   // the admission SMS told the parent the class and admission number: one SMS is enough
+            }
+        }
+
         $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
         $bill = $payment->studentBill?->bill?->title ?? 'ada';
         $balance = $payment->studentBill?->balance ?? 0;
@@ -305,9 +321,19 @@ class ParentSms
             'year'    => $payment->student->registration['intake_year'] ?? now()->addYear()->year,
             'school'  => self::signature($school, $s),
         ];
-        $msg = $formOne
-            ? self::fit([self::render($t['receipt_form_one'], $vars), self::render($t['receipt_form_one_short'], $vars)])
-            : self::render($t['receipt'], $vars);
+        if ($clearance) {
+            $vars['year'] = FirstTermClearance::status($payment->student)['year'] ?? $vars['year'];
+            $vars['class'] = $payment->student->class?->name;
+            $msg = self::fit(array_filter([
+                $vars['class'] ? self::render($t['receipt_cleared'], $vars) : null,
+                self::render($t['receipt_cleared_short'], $vars),
+                self::render($t['receipt_cleared_short'], ['student' => trim($payment->student->first_name)] + $vars),
+            ]));
+        } else {
+            $msg = $formOne
+                ? self::fit([self::render($t['receipt_form_one'], $vars), self::render($t['receipt_form_one_short'], $vars)])
+                : self::render($t['receipt'], $vars);
+        }
 
         return $this->sms->sendSingle($guardian->phone, $msg, 'receipt', trim("{$guardian->first_name} {$guardian->last_name}"), $key)['sent'];
     }
@@ -434,6 +460,8 @@ class ParentSms
                     'total'    => (clone $intake)->count(),
                 ];
                 $sent['staff'] = $this->sms->sendBulk($recipients->all(), self::fit([
+                    // Admitted by ShulePRO itself once the first term was paid (App\Services\FirstTermClearance).
+                    ...($by ? [] : [self::render($t['admitted_staff_auto'], $staffVars)]),
                     self::render($t['admitted_staff'], $staffVars),
                     self::render($t['admitted_staff_short'], $staffVars),
                     self::render($t['admitted_staff_short'], ['student' => trim($student->first_name)] + $staffVars),

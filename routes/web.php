@@ -283,6 +283,10 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
         Route::post('/{id}/admit', 'admit')->whereNumber('id')->name('admit.store');
     });
 
+    // Cleared to report: first-term fees of the year paid (App\Services\FirstTermClearance)
+    Route::get('/clearance', [\App\Http\Controllers\ClearanceController::class, 'index'])->name('clearance.index');
+    Route::post('/clearance/check', [\App\Http\Controllers\ClearanceController::class, 'check'])->name('clearance.check');
+
     // ==================== DORMITORY MANAGEMENT ====================
     // IMPORTANT: Static routes (no parameters) must be declared BEFORE wildcard routes
     Route::prefix('dormitories')->name('dormitories.')->group(function () {
