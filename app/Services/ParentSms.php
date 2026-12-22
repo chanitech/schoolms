@@ -19,8 +19,10 @@ use Illuminate\Support\Str;
 /**
  * Automatic SMS to parents, switched on per school under SMS → Automatic SMS:
  * absence, results published, payment receipt, payment not accepted, fee
- * reminders, and an alert to the bank's accountant when a parent records a
- * payment on the school website. Fee balances are sent by hand from
+ * reminders, an alert to the bank's accountant when a parent records a
+ * payment on the school website, and, when the school admits a Form One
+ * registration, one SMS to the parent and one to the staff roles chosen
+ * (for example the second master or the registrar). Fee balances are sent by hand from
  * SMS → Fee Balances. Fee texts are kept to one SMS (160 characters), since
  * the school pays for each one.
  *
@@ -36,6 +38,9 @@ class ParentSms
         'fee_reminder'  => false,
         'not_accepted'  => false,
         'accountant_alert' => false,
+        'admitted'      => false,  // a Form One registration admitted: the parent
+        'admitted_staff' => false, // ...and the staff in admitted_roles
+        'admitted_roles' => [],
         'language'      => 'sw',
         'reminder_days' => 3,
         'signature'     => null,
@@ -60,6 +65,10 @@ class ParentSms
             'reason_call'  => 'Wasiliana na mhasibu {phone}.',
             'reason_none'  => 'Wasiliana na mhasibu wa shule.',
             'accountant_alert' => 'Malipo mapya ya tovuti: TZS {amount}, {student} ({adm}), {bank}, kumb. {reference}. Yahakiki kwenye ShulePRO.',
+            'admitted'     => 'Mzazi, {student} amepokelewa rasmi {class}. Namba ya usajili: {adm}. Karibu {school}',
+            'admitted_short' => 'Mzazi, {student} amepokelewa {class}. Namba ya usajili: {adm}. {school}',
+            'admitted_staff' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class} na {by}. Kidato cha Kwanza {year}: {admitted} kati ya {total} wamepokelewa.',
+            'admitted_staff_short' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class}. Kidato cha Kwanza {year}: {admitted}/{total} wamepokelewa.',
             'balance'      => 'Mzazi, salio la ada ya {student} ({class}) ni TZS {balance}. {pay} {school}',
             'balance_short' => 'Mzazi, salio la ada ya {student} ni TZS {balance}. {pay} {school}',
         ],
@@ -76,6 +85,10 @@ class ParentSms
             'reason_call'  => 'Please call the accountant on {phone}.',
             'reason_none'  => 'Please contact the school accountant.',
             'accountant_alert' => 'New website payment: TZS {amount}, {student} ({adm}), {bank}, ref. {reference}. Please verify it in ShulePRO.',
+            'admitted'     => 'Dear parent, {student} has been admitted to {class}. Admission number: {adm}. Welcome to {school}',
+            'admitted_short' => 'Dear parent, {student} is admitted to {class}. Admission number: {adm}. {school}',
+            'admitted_staff' => 'New student: {student} ({adm}) admitted to {class} by {by}. Form One {year}: {admitted} of {total} admitted.',
+            'admitted_staff_short' => 'New student: {student} ({adm}) admitted to {class}. Form One {year}: {admitted}/{total} admitted.',
             'balance'      => 'Dear parent, the fee balance of {student} ({class}) is TZS {balance}. {pay} {school}',
             'balance_short' => 'Dear parent, the fee balance of {student} is TZS {balance}. {pay} {school}',
         ],
@@ -142,6 +155,8 @@ class ParentSms
             'not_accepted' => self::render($t['not_accepted'], $common + ['amount' => '500,000', 'reference' => 'NMB7781234',
                 'reason' => self::render($t['reason'], ['note' => $settings['language'] === 'en' ? 'not found in the bank statement' : 'hayajaonekana benki'])]),
             'accountant_alert' => self::render($t['accountant_alert'], $common + ['amount' => '500,000', 'adm' => '0123', 'bank' => 'NMB Bank', 'reference' => 'NMB7781234']),
+            'admitted'     => self::render($t['admitted'], ['class' => 'Form I A', 'adm' => 'KASS/2027/0001'] + $common),
+            'admitted_staff' => self::render($t['admitted_staff'], ['class' => 'Form I A', 'adm' => 'KASS/2027/0001', 'by' => 'Neema Mushi', 'year' => now()->addYear()->year, 'admitted' => 57, 'total' => 300] + $common),
             'balance'      => self::render($t['balance'], $common + ['balance' => '1,185,000', 'pay' => self::clean($settings['pay_info'] ?? '')]),
         ];
     }
@@ -369,6 +384,87 @@ class ParentSms
         }
 
         return $found;
+    }
+
+    /**
+     * The school admitted a Form One registration (class and admission
+     * number given): one SMS to the parent, and one to each person in the
+     * staff roles chosen under SMS → Automatic SMS, except the person who
+     * admitted the student. Each is sent once per student.
+     *
+     * @return array{parent:int, staff:int}
+     */
+    public function studentAdmitted(Student $student, ?User $by = null): array
+    {
+        $school = School::find($student->school_id);
+        if (! $school) return ['parent' => 0, 'staff' => 0];
+        $s = self::settings($school);
+
+        return $this->asSchool($school, function () use ($s, $school, $student, $by) {
+            $student->loadMissing('guardian', 'class');
+            $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+            $vars = [
+                'student' => self::shortName($student),
+                'class'   => $student->class?->name,
+                'adm'     => $student->admission_no,
+                'school'  => self::signature($school, $s),
+            ];
+            $sent = ['parent' => 0, 'staff' => 0];
+
+            $guardian = $student->guardian;
+            $key = "admitted:{$student->id}";
+            if ($s['admitted'] && $guardian?->phone && ! $this->alreadySent($key)) {
+                $sent['parent'] = $this->sms->sendSingle($guardian->phone, self::fit([
+                    self::render($t['admitted'], $vars),
+                    self::render($t['admitted_short'], $vars),
+                    self::render($t['admitted_short'], ['student' => trim($student->first_name)] + $vars),
+                ]), 'admitted', self::shortName($guardian), $key)['sent'];
+            }
+
+            $key = "admitted_staff:{$student->id}";
+            $recipients = $s['admitted_staff'] ? self::admissionStaff((array) $s['admitted_roles'], $by) : collect();
+            if ($recipients->isNotEmpty() && ! $this->alreadySent($key)) {
+                $year = $student->registration['intake_year'] ?? null;
+                $intake = Student::withoutGlobalScope('admitted')->whereNotNull('form_one_reference')
+                    ->when($year, fn ($q) => $q->where('registration->intake_year', $year));
+                $staffVars = $vars + [
+                    'by'       => $by ? trim($by->name ?: self::shortName($by)) : 'ShulePRO',
+                    'year'     => $year ?? now()->year,
+                    'admitted' => (clone $intake)->where('status', '!=', Student::STATUS_REGISTERED)->count(),
+                    'total'    => (clone $intake)->count(),
+                ];
+                $sent['staff'] = $this->sms->sendBulk($recipients->all(), self::fit([
+                    self::render($t['admitted_staff'], $staffVars),
+                    self::render($t['admitted_staff_short'], $staffVars),
+                    self::render($t['admitted_staff_short'], ['student' => trim($student->first_name)] + $staffVars),
+                ]), 'admitted_staff', $key)['sent'];
+            }
+
+            return $sent;
+        });
+    }
+
+    /**
+     * The staff told about admissions: everyone with one of these roles and
+     * a phone, except the person who admitted the student.
+     *
+     * @return Collection<int, array{phone:string, name:string}>
+     */
+    public static function admissionStaff(array $roles, ?User $except = null): Collection
+    {
+        if ($roles === []) return collect();
+
+        $school = app()->bound('currentSchool') ? app('currentSchool') : null;
+        if (! $school) return collect();
+
+        // The school's own staff only (the school scope also lets platform super admins through).
+        return User::whereHas('roles', fn ($q) => $q->whereIn('name', $roles))
+            ->where('users.school_id', $school->id)
+            ->when($except, fn ($q) => $q->where('users.id', '!=', $except->id))
+            ->with('staff')->get()
+            ->map(fn (User $u) => ['phone' => self::staffPhone($u), 'name' => trim($u->name ?: self::shortName($u))])
+            ->filter(fn ($r) => app(SmsService::class)->normalizePhone($r['phone']))
+            ->unique('phone')->values();
     }
 
     /** A parent recorded a payment on the school website: tell the bank's accountant. */

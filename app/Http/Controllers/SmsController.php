@@ -74,11 +74,15 @@ class SmsController extends Controller
         $settings = ParentSms::settings($school);
         $previews = ParentSms::previews($school, $settings);
         $configured = $this->sms->isConfigured();
-        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert'])
+        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff'])
             ->where('created_at', '>=', now()->subDays(30))->where('status', 'sent')
             ->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category');
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts'));
+        // Roles that can be told when a Form One student is admitted (second master, registrar...).
+        $roles = $this->staffRoles();
+        $admissionStaff = ParentSms::admissionStaff((array) $settings['admitted_roles']);
+
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff'));
     }
 
     public function saveAutomatic(Request $request)
@@ -92,6 +96,8 @@ class SmsController extends Controller
             'signature'     => 'nullable|string|max:30',
             // Beem sender names: up to 11 letters or digits.
             'sender_id'     => ['nullable', 'string', 'max:11', 'regex:/^[A-Za-z0-9 ]+$/'],
+            'admitted_roles'   => 'nullable|array',
+            'admitted_roles.*' => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
         ], [
             'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
         ]);
@@ -106,15 +112,24 @@ class SmsController extends Controller
             'fee_reminder'  => $request->boolean('fee_reminder'),
             'not_accepted'  => $request->boolean('not_accepted'),
             'accountant_alert' => $request->boolean('accountant_alert'),
+            'admitted'      => $request->boolean('admitted'),
+            'admitted_staff' => $request->boolean('admitted_staff'),
+            'admitted_roles' => array_values($data['admitted_roles'] ?? []),
             'language'      => $data['language'],
             'reminder_days' => (int) $data['reminder_days'],
-            'signature'     => $data['signature'] ?: null,
+            'signature'     => ($data['signature'] ?? null) ?: null,
             'sender_id'     => trim((string) ($data['sender_id'] ?? '')) ?: null,
             'pay_info'      => $old['pay_info'],
         ];
         $school->save();
 
         return redirect()->route('sms.automatic')->with('success', 'Automatic SMS settings saved.');
+    }
+
+    /** Staff roles (every role but the parents'). */
+    private function staffRoles()
+    {
+        return \Spatie\Permission\Models\Role::where('name', '!=', 'guardian')->orderBy('name')->pluck('name')->unique()->values();
     }
 
     /** Students whose fee balance SMS can be sent: one class, or every class. */

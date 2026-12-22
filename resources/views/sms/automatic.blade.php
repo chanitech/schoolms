@@ -41,6 +41,8 @@
                         'fee_reminder' => ['fas fa-bell', 'Fee reminders', 'Each morning at 08:00, parents with an unpaid balance get a reminder before the due date and on the due date. Only bills with a due date are reminded: set it when you make or edit a class bill.'],
                         'not_accepted' => ['fas fa-times-circle', 'Payment not accepted', 'When the accountant flags a payment a parent recorded on the school website, the parent is told, with the reason you write when flagging it.'],
                         'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website, the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it.'],
+                        'admitted'     => ['fas fa-user-check', 'Form One student admitted → parent', 'When the school admits a Form One registration (Students Management → Form One registrations → Admit), the parent gets the class and the admission number.'],
+                        'admitted_staff' => ['fas fa-user-graduate', 'Form One student admitted → staff', 'The staff in the roles ticked below (for example the second master or the registrar) get one SMS per admission, with how many of the year\'s Form One are admitted so far. The person who admitted the student is not texted.'],
                     ];
                 @endphp
                 <div class="card card-outline card-primary">
@@ -65,6 +67,29 @@
                                         <div class="border rounded bg-light p-2 mt-2 small preview" data-key="{{ $key }}">{{ $previews[$key] }}</div>
                                         @if($key === 'fee_reminder')
                                             <div class="border rounded bg-light p-2 mt-1 small">{{ $previews['fee_due'] }}</div>
+                                        @endif
+                                        @if($key === 'admitted_staff')
+                                            <div class="mt-2 small">
+                                                <div class="font-weight-bold mb-1">Roles to tell</div>
+                                                @forelse($roles as $role)
+                                                    <div class="custom-control custom-checkbox custom-control-inline">
+                                                        <input type="checkbox" class="custom-control-input" id="role-{{ $loop->index }}" name="admitted_roles[]" value="{{ $role }}"
+                                                               {{ in_array($role, (array) $settings['admitted_roles'], true) ? 'checked' : '' }} {{ $canEdit ? '' : 'disabled' }}>
+                                                        <label class="custom-control-label" for="role-{{ $loop->index }}">{{ $role }}</label>
+                                                    </div>
+                                                @empty
+                                                    <span class="text-muted">No staff roles yet.</span>
+                                                @endforelse
+                                                <div class="text-muted mt-1">
+                                                    @if((array) $settings['admitted_roles'] === [])
+                                                        No role ticked: nobody is told. If there is no "Second Master" or "Registrar" role yet, create it under Roles &amp; Permissions → Roles and give it to the right staff.
+                                                    @elseif($admissionStaff->isEmpty())
+                                                        Nobody in these roles has a phone on their staff record, so nobody is told yet.
+                                                    @else
+                                                        Told now: {{ $admissionStaff->pluck('name')->implode(', ') }}.
+                                                    @endif
+                                                </div>
+                                            </div>
                                         @endif
                                     </div>
                                 </div>
