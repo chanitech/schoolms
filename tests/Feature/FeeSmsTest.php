@@ -118,7 +118,8 @@ class FeeSmsTest extends TestCase
     /** @return array<int, array{to:string, message:string, from:string}> */
     private function texts(): array
     {
-        return Http::recorded()->map(fn ($pair) => [
+        // Only the messages sent: the SMS pages also ask Beem for the credit left.
+        return Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))->map(fn ($pair) => [
             'to' => collect($pair[0]['recipients'])->pluck('dest_addr')->implode(','),
             'message' => $pair[0]['message'],
             'from' => $pair[0]['source_addr'],

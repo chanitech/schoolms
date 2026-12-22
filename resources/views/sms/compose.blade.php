@@ -14,6 +14,7 @@
 @section('content')
 <div class="container-fluid">
     @include('partials.flash')
+    @include('sms.partials.credit')
     @if($errors->any())
         <div class="alert alert-danger alert-dismissible fade show">
             <i class="fas fa-exclamation-triangle"></i> {{ $errors->first() }}

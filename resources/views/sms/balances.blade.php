@@ -14,6 +14,7 @@
 @section('content')
 <div class="container-fluid">
     @include('partials.flash')
+    @include('sms.partials.credit')
     @if($errors->any())
         <div class="alert alert-danger">{{ $errors->first() }}</div>
     @endif
