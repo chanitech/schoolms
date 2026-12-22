@@ -36,6 +36,16 @@ Route::middleware('api.key')->group(function () {
     Route::post('/public/student-fees/{schoolSlug}/form-one/pocket-money/status', [\App\Http\Controllers\Api\PocketMoneyController::class, 'formOneStatus'])
         ->middleware('throttle:3000,1');
 
+    // Form One bills from the school website (App\Services\FormOneRegistrations):
+    // the joining form, the bill page, parents' payments and the fee plan.
+    Route::prefix('/public/form-one/{schoolSlug}')->group(function () {
+        Route::get('/fees', [\App\Http\Controllers\Api\FormOneController::class, 'fees'])->middleware('throttle:3000,1');
+        Route::post('/registrations', [\App\Http\Controllers\Api\FormOneController::class, 'save'])->middleware('throttle:1200,1');
+        Route::get('/registrations/{reference}', [\App\Http\Controllers\Api\FormOneController::class, 'show'])->middleware('throttle:3000,1');
+        Route::post('/registrations/{reference}/payments', [\App\Http\Controllers\Api\FormOneController::class, 'storePayment'])->middleware('throttle:1200,1');
+        Route::post('/registrations/{reference}/plan', [\App\Http\Controllers\Api\FormOneController::class, 'plan'])->middleware('throttle:1200,1');
+    });
+
     // Fingerprint relay ingestion. The outer api.key check is defense-in-depth;
     // the per-school biometric_api_key (checked inside the controller) is
     // what actually isolates one school's relay credential from another's.

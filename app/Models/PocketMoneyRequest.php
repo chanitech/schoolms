@@ -36,7 +36,8 @@ class PocketMoneyRequest extends Model
 
     public function student()
     {
-        return $this->belongsTo(Student::class)->withoutGlobalScope('school');
+        // Form One registrations have fees and payments before they are admitted.
+        return $this->belongsTo(Student::class)->withoutGlobalScopes(['school', 'admitted']);
     }
 
     public function reviewer()

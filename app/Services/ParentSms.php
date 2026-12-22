@@ -51,6 +51,8 @@ class ParentSms
             'absence'      => 'Habari {guardian}, {student} ({class}) hakuhudhuria shule leo {date}. Tafadhali wasiliana na shule. {school}',
             'results'      => 'Mzazi, matokeo ya {exam} yametoka. Ingia kwenye programu ya ShulePRO kuona matokeo ya mwanafunzi wako. {school}',
             'receipt'      => 'Tumepokea TZS {amount} ya {bill} kwa {student}. Salio: TZS {balance}. Risiti #{receipt}. Asante. {school}',
+            'receipt_form_one' => 'Tumepokea TZS {amount} kwa {student}. Ada ya Kidato cha Kwanza imelipwa yote; aripoti shuleni Januari {year}. Risiti #{receipt}. {school}',
+            'receipt_form_one_short' => 'Tumepokea TZS {amount} kwa {student}. Ada ya Kidato cha Kwanza imelipwa yote; aripoti Januari {year}. {school}',
             'fee_reminder' => 'Mzazi, kumbukumbu: {bill} ya {student}, salio TZS {balance}, inatakiwa kulipwa {due}. {school}',
             'fee_due'      => 'Mzazi, leo ni mwisho wa kulipa {bill} ya {student}. Salio: TZS {balance}. {school}',
             'not_accepted' => 'Mzazi, malipo ya TZS {amount} kwa ajili ya {student} (kumb. {reference}) hayakukubaliwa. {reason} {school}',
@@ -65,6 +67,8 @@ class ParentSms
             'absence'      => 'Hello {guardian}, {student} ({class}) was absent from school today, {date}. Please contact the school. {school}',
             'results'      => 'Dear parent, {exam} results are out. Open the ShulePRO app to see your child\'s results. {school}',
             'receipt'      => 'Received TZS {amount} for {student}\'s {bill}. Balance: TZS {balance}. Receipt #{receipt}. Thank you. {school}',
+            'receipt_form_one' => 'Received TZS {amount} for {student}. The Form One bill is fully paid: report to school in January {year}. Receipt #{receipt}. {school}',
+            'receipt_form_one_short' => 'Received TZS {amount} for {student}. Form One bill fully paid: report in January {year}. {school}',
             'fee_reminder' => 'Dear parent, reminder: {student}\'s {bill} balance of TZS {balance} is due on {due}. {school}',
             'fee_due'      => 'Dear parent, today is the last day to pay {student}\'s {bill}. Balance: TZS {balance}. {school}',
             'not_accepted' => 'Dear parent, the payment of TZS {amount} for {student} (ref. {reference}) was not accepted. {reason} {school}',
@@ -274,14 +278,21 @@ class ParentSms
             $bill = $s['language'] === 'en' ? 'fees' : 'ada';
             $balance = max(0, FeeAccount::summary($payment->student)['totals']['balance']);
         }
-        $msg = self::render($t['receipt'], [
+        // A Form One registration whose bill is now fully paid: tell the parent
+        // the student may report, in the same one SMS.
+        $formOne = $payment->student->isRegistration() && $payment->source === FeeAccount::SOURCE_WEBSITE && $balance <= 0;
+        $vars = [
             'amount'  => self::money($amount ?? $payment->amount),
             'bill'    => $bill,
             'student' => trim("{$payment->student->first_name} {$payment->student->last_name}"),
             'balance' => self::money($balance),
             'receipt' => str_pad($payment->id, 5, '0', STR_PAD_LEFT),
+            'year'    => $payment->student->registration['intake_year'] ?? now()->addYear()->year,
             'school'  => self::signature($school, $s),
-        ]);
+        ];
+        $msg = $formOne
+            ? self::fit([self::render($t['receipt_form_one'], $vars), self::render($t['receipt_form_one_short'], $vars)])
+            : self::render($t['receipt'], $vars);
 
         return $this->sms->sendSingle($guardian->phone, $msg, 'receipt', trim("{$guardian->first_name} {$guardian->last_name}"), $key)['sent'];
     }
@@ -378,7 +389,7 @@ class ParentSms
             $vars = [
                 'amount'    => self::money($payment->amount),
                 'student'   => self::shortName($payment->student),
-                'adm'       => $payment->student?->admission_no,
+                'adm'       => $payment->student?->number,
                 'bank'      => FeeBanks::name($payment->bank) ?? Str::limit(self::clean($payment->payment_method), 20, ''),
                 'reference' => Str::limit(self::clean($payment->reference), 20, ''),
             ];
@@ -481,7 +492,10 @@ class ParentSms
         $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
         $sent = 0;
 
+        // Form One registrations are left out: the school pays per SMS, and
+        // their parents follow the bill on the website until admission.
         $bills = StudentBill::with('bill', 'student.guardian')
+            ->whereHas('student', fn ($q) => $q->where('students.status', '!=', Student::STATUS_REGISTERED))
             ->where('balance', '>', 0)
             ->whereIn('status', ['unpaid', 'partial'])
             ->where(function ($q) use ($today, $ahead) {

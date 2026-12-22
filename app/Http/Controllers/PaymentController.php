@@ -252,6 +252,36 @@ class PaymentController extends Controller
         return back()->with('success', 'Payment verified.');
     }
 
+    /**
+     * Correct what a parent typed on the website (amount, bank, reference,
+     * date) to match the bank statement, before verifying it. Only for
+     * website payments not yet added to the bills.
+     */
+    public function correct(Request $request, Payment $payment)
+    {
+        abort_unless($this->handles(Auth::user(), $payment), 403, 'This payment is handled by another accountant.');
+        abort_unless($payment->source === FeeAccount::SOURCE_WEBSITE && ! $payment->applied, 422, 'Only a website payment that is not verified yet can be corrected.');
+
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:1|max:100000000',
+            'bank' => ['nullable', \Illuminate\Validation\Rule::in(FeeBanks::codes())],
+            'reference' => 'required|string|max:100',
+            'payment_date' => 'required|date|before_or_equal:today',
+        ]);
+
+        $before = sprintf('%s, %s, %s, %s', number_format((float) $payment->amount), FeeBanks::name($payment->bank) ?? '-', $payment->reference, $payment->payment_date?->format('Y-m-d'));
+        $payment->forceFill([
+            'amount' => round((float) $validated['amount'], 2),
+            // An accountant of one bank keeps the payment on that bank.
+            'bank' => FeeBanks::of(Auth::user()) ?? ($validated['bank'] ?? $payment->bank),
+            'reference' => trim($validated['reference']),
+            'payment_date' => $validated['payment_date'],
+            'note' => trim(($payment->note ? $payment->note.' ' : '').'Corrected by '.Auth::user()->name.' on '.now()->format('Y-m-d').' (parent entered: '.$before.').'),
+        ])->save();
+
+        return back()->with('success', 'Payment corrected. Verify it when it matches the bank statement.');
+    }
+
     public function flag(Request $request, Payment $payment)
     {
         abort_unless($this->handles(Auth::user(), $payment), 403, 'This payment is handled by another accountant.');

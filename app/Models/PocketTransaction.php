@@ -25,7 +25,8 @@ class PocketTransaction extends Model
     // Relationships
     public function student()
     {
-        return $this->belongsTo(Student::class);
+        // Form One registrations have fees and payments before they are admitted.
+        return $this->belongsTo(Student::class)->withoutGlobalScope('admitted');
     }
 
     public function performedBy()

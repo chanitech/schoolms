@@ -1,0 +1,351 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AcademicSession;
+use App\Models\Bill;
+use App\Models\Guardian;
+use App\Models\Payment;
+use App\Models\PocketMoneyRequest;
+use App\Models\School;
+use App\Models\SchoolClass;
+use App\Models\Student;
+use App\Models\StudentBill;
+use App\Models\User;
+use App\Services\FeeAccount;
+use App\Services\FormOneRegistrations;
+use App\Services\ParentSms;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+/**
+ * Form One registrations from the school website: kept in ShulePRO as
+ * registered students (no admission number or class until admitted) with
+ * their bills, verified by the bank's accountants like every website payment.
+ */
+class FormOneRegistrationsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $apiKey = 'test-public-key';
+    private School $school;
+    private SchoolClass $form1;
+    private AcademicSession $y2027;
+    private Bill $term1;
+    private Bill $term2;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app()->forgetInstance('currentSchool');
+        config([
+            'services.public_api.key' => $this->apiKey,
+            'services.beem.api_key' => 'test-key',
+            'services.beem.secret_key' => 'test-secret',
+            'services.beem.sender_id' => 'KASS',
+        ]);
+        Http::fake(['apisms.beem.africa/*' => Http::response(['successful' => true, 'request_id' => 77, 'code' => 100, 'message' => 'Message Submitted Successfully'])]);
+
+        $this->school = School::create(['name' => 'Kitungwa Adventist Secondary School', 'slug' => 'kitungwa', 'subscription_status' => 'active', 'plan' => 'pro']);
+        config(['tenancy.default_school_id' => $this->school->id]);
+
+        $this->form1 = SchoolClass::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => 'Form 1', 'level' => '1', 'section' => 'A', 'capacity' => 200]);
+        AcademicSession::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => '2026', 'start_date' => '2026-01-05', 'end_date' => '2026-12-04', 'is_current' => true]);
+        $this->y2027 = AcademicSession::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => '2027', 'start_date' => '2027-01-11', 'end_date' => '2027-12-03', 'is_current' => false]);
+
+        $this->term1 = $this->fee('School Fees Term 1', 1380000, 1);
+        $this->term2 = $this->fee('School Fees Term 2', 1200000, 2);
+    }
+
+    private function fee(string $title, float $amount, ?int $term): Bill
+    {
+        return Bill::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'title' => $title, 'amount' => $amount, 'class_id' => $this->form1->id,
+            'academic_session_id' => $this->y2027->id, 'for_new_students' => true, 'term' => $term, 'due_date' => $term === 2 ? '2027-07-01' : '2027-01-11',
+        ]);
+    }
+
+    private function form(array $extra = []): array
+    {
+        return array_replace_recursive([
+            'reference' => 'F1-2027-AB12CD',
+            'intake_year' => 2027,
+            'student' => ['first_name' => 'Neema', 'middle_name' => 'Joseph', 'last_name' => 'Mwakalinga', 'gender' => 'female', 'date_of_birth' => '2013-04-02', 'birth_region' => 'Mbeya', 'religion' => 'SDA'],
+            'father' => ['name' => 'Joseph Mwakalinga', 'phone' => '0713 222 333', 'occupation' => 'Farmer'],
+            'custodian' => ['name' => 'Rehema Mwakalinga', 'relationship' => 'Mother', 'phone' => '+255 754 123 456', 'email' => 'rehema@example.com'],
+            'address' => ['region' => 'Mbeya', 'district' => 'Rungwe', 'street' => 'Tukuyu'],
+            'fee_plan' => 'term1',
+            'language' => 'sw',
+            'bill_url' => 'https://kass.ac.tz/form-one/bill/secret-token',
+            'bus' => ['route' => 'mbeya', 'route_name' => 'Mbeya / Tunduma', 'plan' => 'full_year', 'plan_label' => 'Full year', 'trips' => 4, 'amount' => 120000],
+            'shop' => [['code' => 'viatu', 'name' => 'Viatu', 'price' => 40000, 'quantity' => 1]],
+            'pocket_amount' => 50000,
+        ], $extra);
+    }
+
+    private function send(array $data)
+    {
+        return $this->postJson('/api/public/form-one/kitungwa/registrations', $data, ['X-API-Key' => $this->apiKey]);
+    }
+
+    private function registration(string $reference = 'F1-2027-AB12CD'): ?Student
+    {
+        return FormOneRegistrations::find($this->school, $reference);
+    }
+
+    private function staff(string $role, array $permissions, array $extra = []): User
+    {
+        $r = Role::findOrCreate($role, 'web');
+        foreach ($permissions as $name) {
+            $r->givePermissionTo(Permission::findOrCreate($name, 'web'));
+        }
+        $user = User::factory()->create(['school_id' => $this->school->id] + $extra);
+        $user->assignRole($r);
+
+        return $user;
+    }
+
+    public function test_the_joining_form_becomes_a_registered_student_with_the_bill_the_parent_chose(): void
+    {
+        $this->send($this->form())->assertCreated()
+            ->assertJsonPath('created', true)
+            ->assertJsonPath('registration.status', 'registered')
+            ->assertJsonPath('registration.fee_plan', 'term1')
+            ->assertJsonPath('registration.can_add_second_term', true)
+            ->assertJsonPath('registration.plan_totals.annual', 2580000)
+            // First term only: no second-term fee; plus bus, shop and pocket money.
+            ->assertJsonPath('totals.balance', 1380000 + 120000 + 40000 + 50000);
+
+        $student = $this->registration();
+        $this->assertNull($student->admission_no);
+        $this->assertNull($student->class_id);
+        $this->assertSame('Neema Joseph Mwakalinga', $student->full_name);
+        $this->assertSame($this->y2027->id, $student->academic_session_id);
+        $this->assertSame('Mbeya', $student->registration['birth_region']);
+        $this->assertSame(['0754123456', '0713222333'], $student->billing_phones);
+        $this->assertSame('0754123456', $student->guardian->phone);
+        $this->assertSame('Rehema', $student->guardian->first_name);
+
+        // Kept out of every student list until admitted.
+        $this->assertSame(0, Student::withoutGlobalScope('school')->count());
+        $this->assertSame(1, Student::registrations()->withoutGlobalScope('school')->count());
+        $this->assertEqualsCanonicalizing(
+            ['School Fees Term 1', 'School bus 2027: Mbeya / Tunduma, Full year (4 trips)', 'School shop 2027: 1 item', 'Pocket money 2027'],
+            collect(FeeAccount::summary($student)['bills'])->pluck('title')->all()
+        );
+    }
+
+    public function test_sending_the_form_again_updates_it_and_reuses_the_guardian_by_phone(): void
+    {
+        $guardian = Guardian::factory()->create(['school_id' => $this->school->id, 'phone' => '0754123456', 'first_name' => 'Rehema', 'last_name' => 'M']);
+
+        $this->send($this->form())->assertCreated();
+        $this->send($this->form(['fee_plan' => 'annual', 'bus' => null, 'pocket_amount' => null]))->assertOk()
+            ->assertJsonPath('created', false)
+            ->assertJsonPath('totals.balance', 1380000 + 1200000 + 40000);
+
+        $this->assertSame(1, Student::registrations()->withoutGlobalScope('school')->count());
+        $this->assertSame($guardian->id, $this->registration()->guardian_id);
+        $this->assertSame(1, Guardian::withoutGlobalScope('school')->count());
+    }
+
+    public function test_no_registration_before_the_years_form_one_fees_exist(): void
+    {
+        $this->send($this->form(['intake_year' => 2028]))->assertStatus(422)->assertJsonPath('code', 'no_fees');
+        $this->assertNull($this->registration());
+    }
+
+    public function test_a_parents_payment_waits_for_the_banks_accountant_who_can_correct_and_verify_it(): void
+    {
+        $this->school->update(['sms_settings' => ['receipt' => true, 'language' => 'sw']]);
+        $this->send($this->form(['bus' => null, 'shop' => null, 'pocket_amount' => null]))->assertCreated();
+
+        $this->postJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD/payments', [
+            'amount' => 1300000, 'method' => 'NMB Bank', 'bank' => 'nmb', 'reference' => 'NMB-555', 'payment_date' => now()->toDateString(),
+            'slip_url' => 'https://kass.ac.tz/form-one/slips/1?signature=abc',
+        ], ['X-API-Key' => $this->apiKey])->assertCreated()
+            ->assertJsonPath('totals.awaiting_verification', 1300000)
+            ->assertJsonPath('totals.balance', 1380000);
+
+        $this->postJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD/payments', [
+            'amount' => 1300000, 'method' => 'NMB Bank', 'reference' => 'nmb-555', 'payment_date' => now()->toDateString(),
+        ], ['X-API-Key' => $this->apiKey])->assertStatus(422)->assertJsonPath('code', 'duplicate_reference');
+
+        $payment = Payment::withoutGlobalScope('school')->sole();
+        $this->assertSame($this->form1->id, $payment->class_id);
+        $this->assertSame('nmb', $payment->bank);
+
+        $accountant = $this->staff('accountant', ['view payments', 'verify payments', 'flag payments'], ['fee_bank' => 'nmb']);
+        $this->actingAs($accountant)->get(route('finance.payments.review'))->assertOk()
+            ->assertSee('F1-2027-AB12CD')->assertSee('Bank slip')->assertSee('Form One 2027');
+
+        // The bank statement says 1,380,000: the accountant corrects it, then verifies.
+        $this->actingAs($accountant)->put(route('finance.payments.correct', $payment), [
+            'amount' => 1380000, 'reference' => 'NMB-555', 'payment_date' => now()->toDateString(),
+        ])->assertRedirect();
+        $this->assertEquals(1380000, $payment->fresh()->amount);
+        $this->assertStringContainsString('parent entered: 1,300,000', $payment->fresh()->note);
+
+        $this->actingAs($accountant)->post(route('finance.payments.verify', $payment))->assertRedirect();
+        $this->assertSame(0.0, FeeAccount::summary($this->registration())['totals']['balance']);
+        $this->getJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD', ['X-API-Key' => $this->apiKey])->assertOk()
+            ->assertJsonCount(1, 'form_one_payments')
+            ->assertJsonPath('form_one_payments.0.state', 'verified')
+            ->assertJsonPath('form_one_payments.0.amount', 1380000)
+            ->assertJsonPath('form_one_payments.0.bank', 'nmb');
+
+        // Fully paid: one SMS that also says the student may report.
+        $sent = Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))->map(fn ($pair) => $pair[0]['message'])->values()->all();
+        $this->assertCount(1, $sent);
+        $this->assertStringContainsString('Ada ya Kidato cha Kwanza imelipwa yote; aripoti Januari 2027', $sent[0]);
+        $this->assertLessThanOrEqual(160, mb_strlen($sent[0]));
+    }
+
+    public function test_the_parent_adds_the_second_term_and_a_paid_one_stays(): void
+    {
+        $this->send($this->form(['bus' => null, 'shop' => null, 'pocket_amount' => null]))->assertCreated();
+
+        $this->postJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD/plan', ['fee_plan' => 'annual'], ['X-API-Key' => $this->apiKey])
+            ->assertOk()->assertJsonPath('changed', true)->assertJsonPath('totals.balance', 2580000)
+            ->assertJsonPath('registration.fee_plan', 'annual');
+
+        $row = StudentBill::withoutGlobalScope('school')->where('bill_id', $this->term2->id)->sole();
+        $row->amount_paid = 1000;
+        FeeAccount::refresh($row);
+
+        $this->postJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD/plan', ['fee_plan' => 'term1'], ['X-API-Key' => $this->apiKey])
+            ->assertStatus(422)->assertJsonPath('code', 'already_paid')->assertJsonPath('registration.fee_plan', 'annual');
+    }
+
+    public function test_moving_a_website_bill_copies_its_payments_once_with_their_state(): void
+    {
+        $payments = [
+            ['external_id' => 'w-1', 'amount' => 1000000, 'method' => 'CRDB Bank', 'bank' => 'crdb', 'reference' => 'CR-1', 'payment_date' => '2026-12-01', 'status' => 'verified', 'reviewed_by' => 'Suzana', 'reviewed_at' => '2026-12-02 10:00:00'],
+            ['external_id' => 'w-2', 'amount' => 600000, 'method' => 'NMB Bank', 'bank' => 'nmb', 'reference' => 'NM-2', 'payment_date' => '2026-12-05', 'status' => 'pending'],
+            ['external_id' => 'w-3', 'amount' => 90000, 'method' => 'NBC Bank', 'bank' => 'nbc', 'reference' => 'NB-3', 'payment_date' => '2026-12-06', 'status' => 'rejected', 'review_note' => 'Not on the statement'],
+        ];
+        PocketMoneyRequest::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'form_one_reference' => 'F1-2027-AB12CD', 'student_name' => 'Neema Mwakalinga',
+            'amount' => 20000, 'method' => 'cash', 'paid_on' => '2026-12-10', 'status' => 'pending', 'source' => 'website',
+        ]);
+
+        $this->send($this->form(['payments' => $payments]))->assertCreated()
+            ->assertJsonPath('moved_payments', 3)
+            ->assertJsonPath('totals.paid', 1000000)
+            ->assertJsonPath('totals.awaiting_verification', 600000);
+        // Sent again (a retry): nothing is copied twice.
+        $this->send($this->form(['payments' => $payments]))->assertOk()->assertJsonPath('moved_payments', 0)->assertJsonPath('totals.paid', 1000000);
+
+        $student = $this->registration();
+        $list = collect(FormOneRegistrations::summary($student)['form_one_payments'])->keyBy('external_id');
+        $this->assertSame(['verified', 'waiting', 'not_accepted'], [$list['w-1']['state'], $list['w-2']['state'], $list['w-3']['state']]);
+        $this->assertEquals(1000000, $list['w-1']['amount']);
+        $rows = Payment::withoutGlobalScope('school')->where('student_id', $student->id)->get();
+        $this->assertSame(['flagged', 'pending', 'verified'], $rows->pluck('status')->unique()->sort()->values()->all());
+        $this->assertStringContainsString('verified by Suzana on 2026-12-02', $rows->firstWhere('external_id', 'w-1')->note);
+        // The fees are paid first, so no pocket money notice is made by the move.
+        $this->assertSame(1, PocketMoneyRequest::withoutGlobalScope('school')->count());
+        $this->assertSame($student->id, PocketMoneyRequest::withoutGlobalScope('school')->sole()->student_id);
+    }
+
+    public function test_pocket_money_the_website_already_sent_is_not_sent_again(): void
+    {
+        $form = $this->form(['bus' => null, 'shop' => null, 'pocket_amount' => 50000, 'payments' => [
+            ['external_id' => 'w-1', 'amount' => 1430000, 'method' => 'NMB Bank', 'bank' => 'nmb', 'reference' => 'NM-1', 'payment_date' => '2026-12-01', 'status' => 'verified'],
+        ]]);
+
+        $this->send($form + ['pocket_sent' => 50000])->assertCreated()->assertJsonPath('totals.balance', 0);
+        $this->assertSame(0, PocketMoneyRequest::withoutGlobalScope('school')->count());
+
+        $this->send(array_replace($form, ['reference' => 'F1-2027-ZZ99', 'custodian' => ['phone' => '0765000111'] + $form['custodian']]))->assertCreated();
+        $this->assertEquals(50000, PocketMoneyRequest::withoutGlobalScope('school')->sole()->amount);
+    }
+
+    public function test_a_new_form_one_fee_reaches_the_registrations_not_the_students_in_form_one_now(): void
+    {
+        $current = Student::factory()->create([
+            'school_id' => $this->school->id, 'admission_no' => '2026/001', 'class_id' => $this->form1->id,
+            'academic_session_id' => null, 'phone' => null, 'status' => 'active',
+        ]);
+        $this->send($this->form(['bus' => null, 'shop' => null, 'pocket_amount' => null]))->assertCreated();
+        $this->send($this->form(['reference' => 'F1-2027-ANNUAL', 'fee_plan' => 'annual', 'custodian' => ['phone' => '0765000111'], 'bus' => null, 'shop' => null, 'pocket_amount' => null]))->assertCreated();
+
+        $treasurer = $this->staff('treasurer', ['view bills', 'create bills', 'edit bills']);
+        $this->actingAs($treasurer)->post(route('finance.bills.store'), [
+            'title' => 'Uniform and Pathfinder Term 2', 'amount' => 95000, 'class_id' => $this->form1->id,
+            'academic_session_id' => $this->y2027->id, 'for_new_students' => 1,
+        ])->assertRedirect(route('finance.bills.index'))->assertSessionHas('success', fn ($m) => str_contains($m, 'added to 1 Form One registrations'));
+
+        $bill = Bill::withoutGlobalScope('school')->where('title', 'Uniform and Pathfinder Term 2')->sole();
+        $this->assertTrue($bill->for_new_students);
+        $this->assertSame(2, $bill->term);
+        $this->assertSame([$this->registration('F1-2027-ANNUAL')->id], StudentBill::withoutGlobalScope('school')->where('bill_id', $bill->id)->pluck('student_id')->all());
+        $this->assertSame(0, StudentBill::withoutGlobalScope('school')->where('student_id', $current->id)->count());
+
+        $this->actingAs($treasurer)->get(route('finance.bills.index'))->assertOk()->assertSee('New Form One · term 2');
+    }
+
+    public function test_the_school_sees_corrects_and_admits_a_registration(): void
+    {
+        Student::factory()->create(['school_id' => $this->school->id, 'admission_no' => 'KASS/2026/0141', 'class_id' => $this->form1->id, 'academic_session_id' => null, 'phone' => null, 'status' => 'active']);
+        Student::factory()->create(['school_id' => $this->school->id, 'admission_no' => 'KASS/2026/0142', 'class_id' => $this->form1->id, 'academic_session_id' => null, 'phone' => null, 'status' => 'active']);
+        $this->send($this->form())->assertCreated();
+        $student = $this->registration();
+        $office = $this->staff('registrar', ['view students', 'edit students']);
+
+        $this->actingAs($office)->get(route('form-one.registrations.index'))->assertOk()
+            ->assertSee('F1-2027-AB12CD')->assertSee('Neema Joseph Mwakalinga')->assertSee('Rehema Mwakalinga');
+        $this->actingAs($office)->get(route('form-one.registrations.show', $student->id))->assertOk()
+            ->assertSee('School Fees Term 1')->assertSee('Mbeya / Tunduma')->assertSee('Joseph Mwakalinga');
+        $this->actingAs($office)->get(route('students.index'))->assertOk()->assertDontSee('Mwakalinga');
+
+        $this->actingAs($office)->put(route('form-one.registrations.update', $student->id), [
+            'first_name' => 'Neema', 'middle_name' => 'Josephine', 'last_name' => 'Mwakalinga', 'gender' => 'female',
+            'date_of_birth' => '2013-04-03', 'custodian' => ['name' => 'Rehema J. Mwakalinga'],
+        ])->assertRedirect(route('form-one.registrations.show', $student->id));
+        // The parent sending the form again does not undo the school's corrections.
+        $this->send($this->form())->assertOk();
+        $this->assertSame('Josephine', $this->registration()->middle_name);
+        $this->assertSame('Rehema J. Mwakalinga', $this->registration()->registration['custodian']['name']);
+
+        $this->actingAs($office)->get(route('form-one.registrations.admit', $student->id))->assertOk()
+            ->assertSee('KASS/2026/0143');
+        $this->actingAs($office)->post(route('form-one.registrations.admit.store', $student->id), [
+            'class_id' => $this->form1->id, 'admission_no' => 'KASS/2026/0142', 'admission_date' => '2027-01-11',
+        ])->assertSessionHasErrors('admission_no');
+        $this->actingAs($office)->post(route('form-one.registrations.admit.store', $student->id), [
+            'class_id' => $this->form1->id, 'admission_no' => 'KASS/2026/0143', 'admission_date' => '2027-01-11',
+        ])->assertRedirect(route('form-one.registrations.show', $student->id));
+
+        $admitted = Student::withoutGlobalScope('school')->where('admission_no', 'KASS/2026/0143')->sole();
+        $this->assertSame('active', $admitted->status);
+        $this->assertSame($this->form1->id, $admitted->class_id);
+        $this->assertNotEmpty(FeeAccount::summary($admitted)['bills']);
+        $this->send($this->form())->assertOk()->assertJsonPath('registration.status', 'admitted')->assertJsonPath('registration.admission_no', 'KASS/2026/0143');
+    }
+
+    public function test_fee_reminders_leave_registrations_out(): void
+    {
+        $this->school->update(['sms_settings' => ['fee_reminder' => true, 'reminder_days' => 3, 'language' => 'sw']]);
+        $this->send($this->form())->assertCreated();
+
+        $result = app(ParentSms::class)->feeReminders($this->school->fresh(), \Carbon\Carbon::parse('2027-01-08'));
+
+        $this->assertSame(0, $result['sent']);
+    }
+
+    public function test_the_fee_list_for_the_joining_form(): void
+    {
+        $this->getJson('/api/public/form-one/kitungwa/fees?year=2027', ['X-API-Key' => $this->apiKey])->assertOk()
+            ->assertJsonPath('offers_plans', true)
+            ->assertJsonPath('totals.term1', 1380000)
+            ->assertJsonPath('totals.annual', 2580000)
+            ->assertJsonPath('fees.1.term', 2);
+        $this->getJson('/api/public/form-one/kitungwa/registrations/NOPE', ['X-API-Key' => $this->apiKey])->assertNotFound()->assertJsonPath('code', 'not_found');
+        $this->getJson('/api/public/form-one/kitungwa/fees?year=2027')->assertUnauthorized();
+    }
+}

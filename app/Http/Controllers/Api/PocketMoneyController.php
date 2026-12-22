@@ -132,7 +132,9 @@ class PocketMoneyController extends StudentFeesController
 
         $notice = PocketMoneyRequest::create($data + [
             'school_id' => $school->id,
-            'student_id' => null,              // linked by the cashier once the student is in ShulePRO
+            // The registered Form One student when the bill is in ShulePRO;
+            // otherwise the cashier links the student when approving.
+            'student_id' => \App\Services\FormOneRegistrations::find($school, $who['form_one_reference'])?->id,
             'form_one_reference' => $who['form_one_reference'],
             'student_name' => $who['student_name'],
             'payer_phone' => $who['phone'],

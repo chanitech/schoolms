@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\FeeAccount;
+use App\Services\FormOneRegistrations;
 use App\Models\Bill;
 use App\Models\Student;
 use App\Models\StudentBill;
@@ -72,6 +73,9 @@ class BillController extends Controller
             'due_date'            => 'nullable|date',
             'class_id'            => ['required', Rule::exists('school_classes', 'id')->where('school_id', $schoolId)],
             'academic_session_id' => ['required', Rule::exists('academic_sessions', 'id')->where('school_id', $schoolId)->whereNull('deleted_at')],
+            // Form One fees for the year's new students (registrations from the website).
+            'for_new_students'    => 'nullable|boolean',
+            'term'                => 'nullable|in:1,2',
         ];
     }
 
@@ -81,6 +85,10 @@ class BillController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate($this->rules(), [], ['academic_session_id' => 'academic year', 'class_id' => 'class']);
+
+        if ($request->boolean('for_new_students')) {
+            return $this->storeFormOneFee($validated);
+        }
 
         // A bill reaches the students in the class when it is made, and no one
         // added later; a class with no students would get a bill nobody owes.
@@ -108,6 +116,35 @@ class BillController extends Controller
         if ($creditUsed > 0) {
             $message .= ' '.$creditStudents.' of them had credit: TZS '.number_format($creditUsed).' of it now pays this bill.';
         }
+
+        return redirect()->route('finance.bills.index')->with('success', $message);
+    }
+
+    /**
+     * Form One fees for an intake year: they go to the year's registrations
+     * (and to those admitted from them), never to the students who are in
+     * the Form One class now. Parents who chose the first term only get the
+     * second-term fees when they add the second term.
+     */
+    private function storeFormOneFee(array $validated)
+    {
+        [$bill, $given] = DB::transaction(function () use ($validated) {
+            $bill = Bill::create([
+                'title'               => $validated['title'],
+                'description'         => $validated['description'] ?? null,
+                'amount'              => $validated['amount'],
+                'due_date'            => $validated['due_date'] ?? null,
+                'class_id'            => $validated['class_id'],
+                'academic_session_id' => $validated['academic_session_id'],
+                'for_new_students'    => true,
+                'term'                => $validated['term'] ?? FormOneRegistrations::termFromTitle($validated['title'], $validated['description'] ?? null),
+            ]);
+            return [$bill, FormOneRegistrations::giveFee($bill)];
+        });
+
+        $message = 'Form One fee for '.($bill->academicSession->name ?? 'the year').' created'
+            .($bill->term ? ' (term '.$bill->term.')' : '').'. '
+            .($given ? 'It was added to '.$given.' Form One registrations.' : 'New Form One registrations get it as they register.');
 
         return redirect()->route('finance.bills.index')->with('success', $message);
     }
@@ -156,6 +193,14 @@ class BillController extends Controller
      */
     public function addStudents(Bill $bill)
     {
+        if ($bill->for_new_students) {
+            $count = DB::transaction(fn () => FormOneRegistrations::giveFee($bill));
+
+            return redirect()->route('finance.bills.show', $bill)->with('success', $count
+                ? "Bill given to {$count} more Form One registrations."
+                : 'Every Form One registration that should have this bill has it.');
+        }
+
         $students = $bill->lateStudents();
         if ($students->isEmpty()) {
             return redirect()->route('finance.bills.show', $bill)->with('success', 'Every student of the class already has this bill.');
@@ -218,7 +263,9 @@ class BillController extends Controller
                 'due_date'            => $validated['due_date'] ?? null,
                 'class_id'            => $validated['class_id'],
                 'academic_session_id' => $validated['academic_session_id'],
-            ]);
+            ] + ($bill->for_new_students ? [
+                'term'                => $validated['term'] ?? FormOneRegistrations::termFromTitle($validated['title'], $validated['description'] ?? null),
+            ] : []));
 
             // Each student's bill follows the new amount and due date; what
             // they paid is kept, so their balance moves by the difference.

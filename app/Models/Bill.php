@@ -18,12 +18,15 @@ class Bill extends Model
         'due_date',
         'class_id',
         'academic_session_id',
+        'for_new_students', // Form One fees for an intake year (App\Services\FormOneRegistrations)
+        'term',             // 1 or 2 for Form One fees: parents may pay the first term only
     ];
 
     // Automatically cast attributes
     protected $casts = [
         'amount' => 'decimal:2',
         'due_date' => 'date',          // Carbon instance
+        'for_new_students' => 'boolean',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
@@ -52,6 +55,12 @@ class Bill extends Model
      */
     public function lateStudents(): Collection
     {
+        // Form One fees go to the intake year's registrations, never to the
+        // students who are in the Form One class now.
+        if ($this->for_new_students) {
+            return \App\Services\FormOneRegistrations::lateStudents($this);
+        }
+
         $current = AcademicSession::current();
         $session = $this->academicSession;
         if (! $session || ($current && $session->start_date && $current->start_date && $session->start_date->lt($current->start_date))) {

@@ -51,7 +51,7 @@ class ClearSchoolBills extends Command
         }
         app()->instance('currentSchool', $school);
 
-        $studentIds = Student::withoutGlobalScope('school')->where('school_id', $school->id)->pluck('id');
+        $studentIds = Student::withoutGlobalScopes(['school', 'admitted'])->where('school_id', $school->id)->pluck('id');
         $classIds = SchoolClass::withoutGlobalScope('school')->where('school_id', $school->id)->pluck('id');
         $withCarried = (bool) $this->option('with-brought-forward');
 

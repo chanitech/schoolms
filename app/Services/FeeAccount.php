@@ -225,7 +225,7 @@ class FeeAccount
                 return collect([$payment]);
             }
 
-            $student = Student::withoutGlobalScope('school')->findOrFail($payment->student_id);
+            $student = Student::withoutGlobalScopes(['school', 'admitted'])->findOrFail($payment->student_id);
             $bills = self::bills($student);
             $open = $bills->filter(fn (StudentBill $b) => (float) $b->balance > 0)->values();
             if ($open->isEmpty()) {

@@ -68,8 +68,11 @@
                                 <td class="text-nowrap">{{ $payment->payment_date?->format('d M Y') ?? '—' }}</td>
                                 <td>
                                     {{ $payer->first_name ?? '—' }} {{ $payer->last_name ?? '' }}
-                                    @if($payer?->admission_no)
-                                        <div class="small text-muted">{{ $payer->admission_no }}</div>
+                                    @if($payer)
+                                        <div class="small text-muted">{{ $payer->number }}</div>
+                                        @if($payer->isRegistration())
+                                            <a href="{{ route('form-one.registrations.show', $payer) }}" class="badge badge-warning">Form One {{ $payer->registration['intake_year'] ?? '' }}</a>
+                                        @endif
                                     @endif
                                 </td>
                                 <td>{{ $payment->schoolClass->name ?? '—' }}</td>
@@ -79,6 +82,9 @@
                                         <div class="small text-muted">Added to the student's bills when verified</div>
                                         @if($payment->payer_name || $payment->payer_phone)
                                             <div class="small">Paid by {{ $payment->payer_name ?: '—' }} {{ $payment->payer_phone }}</div>
+                                        @endif
+                                        @if($payment->slip_url)
+                                            <a href="{{ $payment->slip_url }}" target="_blank" rel="noopener" class="small"><i class="fas fa-paperclip"></i> Bank slip</a>
                                         @endif
                                     @else
                                         {{ $payment->studentBill?->bill?->title ?? $payment->studentBill?->notes ?? '—' }}
@@ -105,8 +111,46 @@
                                     <button type="button" class="btn btn-sm btn-warning flag-btn" data-id="{{ $payment->id }}">
                                         <i class="fas fa-flag"></i> Flag
                                     </button>
+                                    @if($fromWebsite && ! $payment->applied)
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle="collapse" data-target="#correct-{{ $payment->id }}" aria-expanded="false">
+                                            <i class="fas fa-pen"></i> Correct
+                                        </button>
+                                    @endif
                                 </td>
                             </tr>
+                            @if($fromWebsite && ! $payment->applied)
+                            <tr class="collapse bg-light" id="correct-{{ $payment->id }}">
+                                <td colspan="10">
+                                    <form action="{{ route('finance.payments.correct', $payment) }}" method="POST" class="form-row align-items-end">
+                                        @csrf @method('PUT')
+                                        <div class="col-sm-2 mb-2">
+                                            <label class="small mb-0">Amount on the bank statement</label>
+                                            <input type="number" name="amount" step="0.01" min="1" class="form-control form-control-sm" value="{{ (float) $payment->amount }}" required>
+                                        </div>
+                                        <div class="col-sm-2 mb-2">
+                                            <label class="small mb-0">Bank</label>
+                                            <select name="bank" class="form-control form-control-sm" @if($myBank) disabled @endif>
+                                                @foreach($banks as $code => $name)
+                                                    <option value="{{ $code }}" @selected($payment->bank === $code)>{{ $name }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
+                                        <div class="col-sm-3 mb-2">
+                                            <label class="small mb-0">Reference</label>
+                                            <input type="text" name="reference" maxlength="100" class="form-control form-control-sm" value="{{ $payment->reference }}" required>
+                                        </div>
+                                        <div class="col-sm-2 mb-2">
+                                            <label class="small mb-0">Payment date</label>
+                                            <input type="date" name="payment_date" class="form-control form-control-sm" value="{{ $payment->payment_date?->format('Y-m-d') }}" required>
+                                        </div>
+                                        <div class="col-sm-3 mb-2">
+                                            <button type="submit" class="btn btn-sm btn-primary">Save correction</button>
+                                            <small class="d-block text-muted">Then verify it. The parent sees the corrected payment.</small>
+                                        </div>
+                                    </form>
+                                </td>
+                            </tr>
+                            @endif
                             @endforeach
                         </tbody>
                     </table>
