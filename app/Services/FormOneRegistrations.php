@@ -398,8 +398,52 @@ class FormOneRegistrations
                     self::PLAN_ANNUAL => (float) $fees->sum('amount'),
                 ],
             ],
+            'form_one_payments' => self::payments($student),
             'bank_contacts' => self::bankContacts($school),
         ];
+    }
+
+    /**
+     * The student's payments as the parent made them: a verified website
+     * payment spread over several bills is one payment again, with the
+     * website's own number (external_id) so the website can match its copy.
+     */
+    public static function payments(Student $student): array
+    {
+        return Payment::withoutGlobalScope('school')
+            ->with('verifiedBy:id,name')
+            ->where('student_id', $student->id)
+            ->orderBy('id')
+            ->get()
+            ->groupBy(fn (Payment $p) => $p->source === FeeAccount::SOURCE_WEBSITE ? FeeAccount::originId($p) : $p->id)
+            ->map(function (Collection $rows, $originId) {
+                $p = $rows->firstWhere('id', (int) $originId) ?? $rows->first();
+                $website = $p->source === FeeAccount::SOURCE_WEBSITE;
+                $state = match (true) {
+                    $website && $p->status === 'flagged' && ! $p->applied => 'not_accepted',
+                    $website && ! $p->applied => 'waiting',
+                    default => 'verified',
+                };
+                // A flagged payment's note is the accountant's reason (unless none was given).
+                $reason = $state === 'not_accepted' && ! str_starts_with((string) $p->note, 'Recorded by a parent') ? $p->note : null;
+
+                return [
+                    'id' => $p->id,
+                    'external_id' => $p->external_id,
+                    'amount' => (float) $rows->sum('amount'),
+                    'bank' => $p->bank,
+                    'method' => $p->payment_method,
+                    'reference' => $p->reference,
+                    'date' => $p->payment_date?->format('Y-m-d'),
+                    'source' => $p->source,
+                    'state' => $state,
+                    'reason' => $reason,
+                    'reviewed_by' => $state === 'waiting' ? null : $p->verifiedBy?->name,
+                    'reviewed_at' => $state === 'waiting' ? null : $p->updated_at?->toDateTimeString(),
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     /** Each bank's accountants with a phone number (Staff → Edit → Fees bank), for parents. */

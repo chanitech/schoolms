@@ -192,6 +192,11 @@ class FormOneRegistrationsTest extends TestCase
 
         $this->actingAs($accountant)->post(route('finance.payments.verify', $payment))->assertRedirect();
         $this->assertSame(0.0, FeeAccount::summary($this->registration())['totals']['balance']);
+        $this->getJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD', ['X-API-Key' => $this->apiKey])->assertOk()
+            ->assertJsonCount(1, 'form_one_payments')
+            ->assertJsonPath('form_one_payments.0.state', 'verified')
+            ->assertJsonPath('form_one_payments.0.amount', 1380000)
+            ->assertJsonPath('form_one_payments.0.bank', 'nmb');
 
         // Fully paid: one SMS that also says the student may report.
         $sent = Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))->map(fn ($pair) => $pair[0]['message'])->values()->all();
@@ -236,6 +241,9 @@ class FormOneRegistrationsTest extends TestCase
         $this->send($this->form(['payments' => $payments]))->assertOk()->assertJsonPath('moved_payments', 0)->assertJsonPath('totals.paid', 1000000);
 
         $student = $this->registration();
+        $list = collect(FormOneRegistrations::summary($student)['form_one_payments'])->keyBy('external_id');
+        $this->assertSame(['verified', 'waiting', 'not_accepted'], [$list['w-1']['state'], $list['w-2']['state'], $list['w-3']['state']]);
+        $this->assertEquals(1000000, $list['w-1']['amount']);
         $rows = Payment::withoutGlobalScope('school')->where('student_id', $student->id)->get();
         $this->assertSame(['flagged', 'pending', 'verified'], $rows->pluck('status')->unique()->sort()->values()->all());
         $this->assertStringContainsString('verified by Suzana on 2026-12-02', $rows->firstWhere('external_id', 'w-1')->note);
