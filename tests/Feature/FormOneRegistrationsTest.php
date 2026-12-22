@@ -10,6 +10,7 @@ use App\Models\PocketMoneyRequest;
 use App\Models\School;
 use App\Models\SchoolClass;
 use App\Models\Student;
+use App\Models\SmsLog;
 use App\Models\StudentBill;
 use App\Models\User;
 use App\Services\FeeAccount;
@@ -363,6 +364,74 @@ class FormOneRegistrationsTest extends TestCase
         $admitted = Student::withoutGlobalScope('school')->where('admission_no', 'KASS/2027/0001')->sole();
         $this->assertSame('2013-08-09', \Carbon\Carbon::parse($admitted->date_of_birth)->toDateString());
         $this->assertSame('active', $admitted->status);
+    }
+
+    private function texts(): array
+    {
+        return Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))->map(fn ($pair) => [
+            'to' => collect($pair[0]['recipients'])->pluck('dest_addr')->implode(','),
+            'message' => $pair[0]['message'],
+        ])->values()->all();
+    }
+
+    public function test_the_parent_and_the_chosen_staff_are_texted_when_a_student_is_admitted(): void
+    {
+        $this->school->update(['sms_settings' => ['admitted' => true, 'admitted_staff' => true, 'admitted_roles' => ['Second Master', 'Registrar'], 'language' => 'sw', 'signature' => 'Kitungwa Sec']]);
+        $this->send($this->form())->assertCreated();
+        $this->send($this->form(['reference' => 'F1-2027-ZZ99', 'custodian' => ['phone' => '0688 000 111']]))->assertCreated();
+        $student = $this->registration();
+
+        $secondMaster = $this->staff('Second Master', [], ['phone' => '0713 000 111', 'name' => 'Daudi Mollel']);
+        $this->staff('Second Master', [], ['phone' => null]);                                 // no phone: not texted
+        $registrar = $this->staff('Registrar', ['view students', 'edit students', 'send sms'], ['phone' => '0713 000 222', 'name' => 'Grace Mushi']);
+        $other = School::create(['name' => 'Other School', 'slug' => 'other', 'subscription_status' => 'active', 'plan' => 'pro']);
+        $outsider = User::factory()->create(['school_id' => $other->id, 'phone' => '0713 000 333']);
+        $outsider->assignRole('Second Master');                                               // another school: not texted
+        $owner = User::factory()->create(['school_id' => null, 'is_super_admin' => true, 'phone' => '0713 000 444']);
+        $owner->assignRole('Second Master');                                                  // platform owner: not texted
+
+        $this->actingAs($registrar)->get(route('sms.automatic'))->assertOk()
+            ->assertSee('Form One student admitted')->assertSee('Told now: Daudi Mollel, Grace Mushi.');
+
+        // The registrar admits: the parent and the second master are told, not the registrar.
+        $this->actingAs($registrar)->post(route('form-one.registrations.admit.store', $student->id), [
+            'class_id' => $this->form1->id, 'admission_no' => 'KASS/2027/0001', 'admission_date' => '2027-01-11',
+        ])->assertRedirect();
+
+        $texts = $this->texts();
+        $this->assertCount(2, $texts);
+        $this->assertSame('255754123456', $texts[0]['to']);
+        $this->assertSame('Mzazi, Neema Mwakalinga amepokelewa rasmi Form 1. Namba ya usajili: KASS/2027/0001. Karibu Kitungwa Sec', $texts[0]['message']);
+        $this->assertSame('255713000111', $texts[1]['to']);
+        $this->assertSame('Mwanafunzi mpya: Neema Mwakalinga (KASS/2027/0001) amepokelewa Form 1 na Grace Mushi. Kidato cha Kwanza 2027: 1 kati ya 2 wamepokelewa.', $texts[1]['message']);
+        foreach ($texts as $text) {
+            $this->assertLessThanOrEqual(160, mb_strlen($text['message']));
+        }
+        $this->assertSame(1, SmsLog::withoutGlobalScope('school')->where('category', 'admitted')->count());
+        $this->assertSame(1, SmsLog::withoutGlobalScope('school')->where('category', 'admitted_staff')->count());
+    }
+
+    public function test_admission_texts_stay_off_until_switched_on_and_roles_are_saved(): void
+    {
+        $this->send($this->form())->assertCreated();
+        $student = $this->registration();
+        $this->staff('Second Master', [], ['phone' => '0713 000 111']);
+        $office = $this->staff('Admin', ['view students', 'edit students', 'send sms']);
+
+        $this->actingAs($office)->post(route('form-one.registrations.admit.store', $student->id), [
+            'class_id' => $this->form1->id, 'admission_no' => 'KASS/2027/0001', 'admission_date' => '2027-01-11',
+        ])->assertRedirect();
+        $this->assertSame([], $this->texts());
+
+        $this->actingAs($office)->post(route('sms.automatic.save'), [
+            'language' => 'sw', 'reminder_days' => 3, 'admitted' => '1', 'admitted_staff' => '1', 'admitted_roles' => ['Second Master'],
+        ])->assertRedirect(route('sms.automatic'));
+        $settings = \App\Services\ParentSms::settings($this->school->fresh());
+        $this->assertTrue($settings['admitted']);
+        $this->assertSame(['Second Master'], $settings['admitted_roles']);
+        $this->actingAs($office)->post(route('sms.automatic.save'), [
+            'language' => 'sw', 'reminder_days' => 3, 'admitted_roles' => ['No Such Role'],
+        ])->assertSessionHasErrors('admitted_roles.0');
     }
 
     public function test_fee_reminders_leave_registrations_out(): void

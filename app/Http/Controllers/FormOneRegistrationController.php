@@ -8,6 +8,7 @@ use App\Models\Student;
 use App\Models\StudentBill;
 use App\Services\FeeAccount;
 use App\Services\FormOneRegistrations;
+use App\Services\ParentSms;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -184,6 +185,9 @@ class FormOneRegistrationController extends Controller
         ], [], ['admission_no' => 'admission number', 'class_id' => 'class', 'date_of_birth' => 'date of birth']);
 
         FormOneRegistrations::admit($student, SchoolClass::findOrFail($data['class_id']), $data['admission_no'], $data['admission_date'], $data['date_of_birth'] ?? null);
+        // The parent and the chosen staff (SMS → Automatic SMS) are told, after the page is sent.
+        $by = $request->user();
+        ParentSms::afterResponse(fn (ParentSms $sms) => $sms->studentAdmitted($student->fresh(), $by));
 
         return redirect()->route('form-one.registrations.show', $student->id)
             ->with('success', $student->full_name.' admitted to '.$student->fresh('class')->class?->name.' with admission number '.$data['admission_no'].'. The student is now in the class lists; the bills and payments stay on the account.');
