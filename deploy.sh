@@ -40,6 +40,8 @@ echo "▶ Rebuilding caches..."
 "$PHP_BIN" artisan config:cache
 "$PHP_BIN" artisan route:cache
 "$PHP_BIN" artisan view:cache
+# Without it Laravel looks through app/Listeners on every request.
+"$PHP_BIN" artisan event:cache
 
 echo "▶ Linking storage..."
 "$PHP_BIN" artisan storage:link --force 2>/dev/null || true

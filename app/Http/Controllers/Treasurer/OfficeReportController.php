@@ -47,6 +47,10 @@ class OfficeReportController extends Controller
      */
     private function export(Request $request, string $docType, string $title, array $columns, $rows, string $summary)
     {
+        // A year of payments is a 90-page PDF that takes dompdf over 15
+        // seconds; let it finish rather than stop at PHP's usual 30.
+        @set_time_limit(180);
+
         $rowsArr   = array_values($rows->toArray());
         $signature = $this->signatures->sign($docType, $title, $summary, $rowsArr);
 

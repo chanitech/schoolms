@@ -123,7 +123,7 @@ require __DIR__.'/auth.php';
 // from ever reaching the login form.
 Route::prefix('guardian')->name('guardian.')->group(function () {
     Route::get('/login',  [GuardianLoginController::class, 'showLogin'])->name('login')->middleware('guest');
-    Route::post('/login', [GuardianLoginController::class, 'login'])->name('login.post')->middleware(['guest', 'throttle:10,1']);
+    Route::post('/login', [GuardianLoginController::class, 'login'])->name('login.post')->middleware(['guest', 'throttle:parent-login']);
     Route::post('/logout', [GuardianLoginController::class, 'logout'])->name('logout');
 });
 
@@ -851,6 +851,9 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
         Route::post('backups', [SuperBackupController::class, 'create'])->name('backups.create');
         Route::get('backups/{filename}/download', [SuperBackupController::class, 'download'])->name('backups.download');
         Route::delete('backups/{filename}', [SuperBackupController::class, 'destroy'])->name('backups.destroy');
+
+        // What decides how many people the server can serve at once (OPcache, caches, database connections).
+        Route::get('server', [\App\Http\Controllers\SuperAdmin\ServerCheckController::class, 'index'])->name('server.index');
     });
 
 });

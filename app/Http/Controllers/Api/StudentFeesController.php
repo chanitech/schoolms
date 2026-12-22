@@ -11,6 +11,7 @@ use App\Services\FeeExtras;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Fees for the school's own website (continuing students). The website shows
@@ -22,10 +23,18 @@ use Illuminate\Support\Facades\Log;
  * a number ShulePRO has for the student (FeeAccount / Student::feePhoneKeys).
  * Answers: 200/201 with the account, 404 unknown student, 422 with "code"
  * phone_mismatch, no_phone_on_record, duplicate_reference, already_paid or
- * validation.
+ * validation, 429 with "code" too_many_attempts.
  */
 class StudentFeesController extends Controller
 {
+    /**
+     * Wrong phone numbers ShulePRO accepts for one student per day. The
+     * website stops each student at 8 itself; this only matters if the API
+     * key were ever used by someone else, now that the per-minute limits in
+     * routes/api.php are high enough for every parent at once.
+     */
+    public const MAX_WRONG_PHONES_PER_STUDENT = 20;
+
     protected function student(School $school, string $admissionNo): ?Student
     {
         return Student::withoutGlobalScope('school')
@@ -44,7 +53,17 @@ class StudentFeesController extends Controller
             ], 422);
         }
 
+        $limit = 'api-wrong-phone:'.$student->id;
+        if (RateLimiter::tooManyAttempts($limit, self::MAX_WRONG_PHONES_PER_STUDENT)) {
+            return response()->json([
+                'code' => 'too_many_attempts',
+                'message' => 'Too many wrong phone numbers for this student today.',
+            ], 429);
+        }
+
         if (! $student->matchesFeePhone($phone)) {
+            RateLimiter::hit($limit, 86400);
+
             return response()->json([
                 'code' => 'phone_mismatch',
                 'message' => 'This phone number is not registered for this student.',

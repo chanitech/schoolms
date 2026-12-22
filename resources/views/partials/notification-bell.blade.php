@@ -107,8 +107,12 @@
         }).then(() => loadNotifs()).catch(() => {});
     });
 
-    // Poll for new notifications every 60 seconds
-    setInterval(function () {
+    // Check for new notifications every 60 seconds while the page is in
+    // view. A tab in the background (or a phone with the app closed) sends
+    // nothing: with many parents keeping ShulePRO open, those checks alone
+    // were a steady load on the server. Coming back to the tab checks at once.
+    function refreshCount() {
+        if (document.hidden) return;
         fetch("{{ route('notifications.count') }}", { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
             .then(r => r.json())
             .then(data => {
@@ -121,7 +125,9 @@
                     badge.classList.add('d-none');
                 }
             }).catch(() => {});
-    }, 60000);
+    }
+    setInterval(refreshCount, 60000);
+    document.addEventListener('visibilitychange', refreshCount);
 })();
 </script>
 @endpush

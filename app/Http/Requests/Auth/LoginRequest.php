@@ -61,11 +61,13 @@ class LoginRequest extends FormRequest
             if ($user && ! Hash::check($password, $user->password)) {
                 $user = null;
             }
+            $matched = $password;
         } else {
             // A phone number, written any way: staff and parents of this school.
             $result = PhoneLogin::attempt($school, $credential, $password);
             $user = $result['user'] ?? null;
             $this->firstPassword = (bool) ($result['first_password'] ?? false);
+            $matched = $result['password'] ?? '';
         }
 
         if (! $user) {
@@ -78,6 +80,7 @@ class LoginRequest extends FormRequest
         $this->enforceSchoolCodeMatch($user, $school);
 
         $this->resolvedSchool = $school;
+        PhoneLogin::rehashIfNeeded($user, $matched);
         Auth::login($user, $this->boolean('remember'));
 
         RateLimiter::clear($this->throttleKey());

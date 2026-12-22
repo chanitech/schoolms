@@ -28,9 +28,10 @@ use Spatie\Permission\Models\Role;
 class PhoneLogin
 {
     /**
-     * @return array{user: User, first_password: bool}|null first_password: they
-     *         signed in with their phone number as password (a parent then
-     *         chooses their own)
+     * @return array{user: User, first_password: bool, password: string}|null
+     *         first_password: they signed in with their phone number as
+     *         password (a parent then chooses their own); password: the
+     *         written form of it that matched the saved one
      */
     public static function attempt(School $school, string $phone, string $password): ?array
     {
@@ -42,13 +43,16 @@ class PhoneLogin
         $candidates = self::candidates($school, $key);
         $typedThePhone = PhoneNumber::key($password) === $key;
 
-        $user = $candidates->first(function (User $u) use ($password, $typedThePhone, $key) {
+        $matched = null;
+        $user = $candidates->first(function (User $u) use ($password, $typedThePhone, $key, &$matched) {
             $tries = [$password];
             if ($typedThePhone) {
                 $tries = array_merge($tries, [$u->phone, preg_replace('/[\s\-\(\)]+/', '', (string) $u->phone), '0'.$key, '255'.$key, '+255'.$key]);
             }
             foreach (array_unique(array_filter($tries)) as $try) {
                 if (Hash::check($try, $u->password)) {
+                    $matched = $try;
+
                     return true;
                 }
             }
@@ -58,9 +62,25 @@ class PhoneLogin
 
         if (! $user && $typedThePhone && $candidates->isEmpty()) {
             $user = self::firstLogin($school, $key);
+            $matched = '0'.$key;
         }
 
-        return $user ? ['user' => $user, 'first_password' => $typedThePhone] : null;
+        return $user ? ['user' => $user, 'first_password' => $typedThePhone, 'password' => (string) $matched] : null;
+    }
+
+    /**
+     * Saves the password again with the server's current bcrypt cost
+     * (BCRYPT_ROUNDS) when it was saved with another, as Laravel does for
+     * its own sign-in. Every sign-in checks the password at the cost it was
+     * saved with: about 0.25 s of server time at 12, a quarter of that at 10.
+     */
+    public static function rehashIfNeeded(User $user, string $plain): void
+    {
+        if ($plain === '' || ! Hash::needsRehash($user->password)) {
+            return;
+        }
+
+        $user->forceFill(['password' => Hash::make($plain)])->saveQuietly();
     }
 
     /** @return Collection<int, User> the school's accounts with this number, parents first */

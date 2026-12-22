@@ -114,7 +114,12 @@ return [
     |
     */
 
-    'lottery' => [2, 100],
+    // Cleaning old session files reads every file in storage/framework/
+    // sessions, and every visitor (each parent, every bot on the sign-in page)
+    // leaves one. At 2 in 100 requests this took about 8% of the server's
+    // time under load with 15,000 files; 1 in 1,000 still cleans every few
+    // seconds when the site is busy.
+    'lottery' => [1, 1000],
 
     /*
     |--------------------------------------------------------------------------
