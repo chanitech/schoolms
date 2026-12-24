@@ -237,6 +237,37 @@ class ClearedToReportSmsTest extends TestCase
         $this->assertCount(1, $this->texts());
     }
 
+    public function test_students_shown_cleared_but_never_marked_are_marked_after_a_page_and_their_parents_texted(): void
+    {
+        $admin = User::factory()->create(['school_id' => $this->school->id]);
+        $admin->assignRole(Role::findOrCreate('Admin', 'web'));
+        $admin->givePermissionTo(Permission::findOrCreate('send sms', 'web'));
+        $this->settings(['cleared_parent' => true, 'language' => 'sw', 'signature' => 'Kitungwa Sec']);
+
+        // Paid with nothing marking it (as before the clearance check existed, with no cron for the nightly check).
+        $student = Student::withoutGlobalScope('school')->where('admission_no', '0001')->sole();
+        StudentBill::withoutGlobalScope('school')->where('student_id', $student->id)->update(['amount_paid' => 900000, 'balance' => 0, 'status' => 'paid']);
+        $this->assertTrue(FirstTermClearance::status($student)['cleared']);      // the clearance page shows it
+        $this->assertNull($student->fresh()->cleared_for_year);                  // but it is not marked
+        $this->assertSame(0, ParentSms::clearedWaiting($this->school));
+
+        // The first page opened marks it.
+        $this->actingAs($admin);
+        app()->instance('currentSchool', $this->school);
+        $this->get(route('sms.automatic'))->assertOk();
+        $this->assertSame(2027, (int) $student->fresh()->cleared_for_year);
+        $this->assertSame(1, ParentSms::clearedWaiting($this->school));
+        $this->assertSame([], $this->texts());                                    // a receipt gets 10 minutes to say it
+
+        // A page ten minutes later texts the parent.
+        $this->travel(11)->minutes();
+        $this->get(route('sms.automatic'))->assertOk();
+        $texts = $this->texts();
+        $this->assertCount(1, $texts);
+        $this->assertSame('255754123401', $texts[0]['to']);
+        $this->assertSame('Mpendwa mzazi, ada ya muhula wa kwanza 2027 ya Asha Mushi imekamilika. Anakaribishwa kuripoti Form 2 A. Asante sana. Kitungwa Sec', $texts[0]['message']);
+    }
+
     public function test_the_update_marks_not_told_the_students_whose_parent_got_no_sms_saying_so(): void
     {
         foreach (['0001', '0002', '0003', '0004'] as $adm) {

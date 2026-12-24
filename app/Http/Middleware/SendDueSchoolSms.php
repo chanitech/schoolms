@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\ClearedToReportSms;
+use App\Services\FirstTermClearance;
 use App\Services\ParentSms;
 use App\Services\WeeklyFeesSummary;
 use Closure;
@@ -12,7 +13,8 @@ use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 /**
- * Sends the open school's timed SMS once their hour has come (SMS ->
+ * Marks the students cleared to report (FirstTermClearance, at most hourly)
+ * and sends the open school's timed SMS once their hour has come (SMS ->
  * Automatic SMS), after the response has gone out, so the school needs no
  * cron on the server: the weekly fees summary (WeeklyFeesSummary, at most
  * once a week), the weekly "cleared to report" count (ClearedToReportSms,
@@ -32,6 +34,13 @@ class SendDueSchoolSms
     {
         if (! app()->bound('currentSchool')) {
             return;
+        }
+
+        try {
+            // First mark who is cleared (hourly; the nightly check needs a cron), so the SMS below see them.
+            FirstTermClearance::checkSchoolIfDue(app('currentSchool'));
+        } catch (Throwable $e) {
+            Log::warning('First-term clearance check could not run', ['school' => app('currentSchool')->id, 'error' => $e->getMessage()]);
         }
 
         try {
