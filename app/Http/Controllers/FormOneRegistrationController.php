@@ -25,6 +25,36 @@ class FormOneRegistrationController extends Controller
     {
         $this->middleware('permission:view students');
         $this->middleware('permission:edit students')->only(['edit', 'update', 'admitForm', 'admit']);
+        $this->middleware('permission:delete students')->only(['destroy']);
+    }
+
+    /**
+     * Delete a registration made by mistake or for a test, with its bills and
+     * payments. The reference must be typed to confirm. The website removes
+     * its own copy the next time it asks about it.
+     */
+    public function destroy(Request $request, int $id)
+    {
+        $student = $this->registration($id);
+        $request->validate([
+            'confirm_reference' => ['required', 'string', Rule::in([$student->form_one_reference])],
+        ], [
+            'confirm_reference.in' => 'Type the reference exactly as shown to delete this registration.',
+        ]);
+
+        $name = $student->full_name ?? trim("{$student->first_name} {$student->last_name}");
+        $result = FormOneRegistrations::delete($student, (string) ($request->user()?->name ?: 'ShulePRO'));
+        \Illuminate\Support\Facades\Log::info('Form One registration deleted', [
+            'reference' => $student->form_one_reference, 'student_id' => $student->id, 'by' => $request->user()?->id,
+        ] + $result);
+
+        $message = "Registration {$student->form_one_reference} ({$name}) deleted";
+        if ($result['payments'] > 0) {
+            $message .= " with its {$result['payments']} ".($result['payments'] === 1 ? 'payment' : 'payments');
+        }
+
+        return redirect()->route('form-one.registrations.index', ['year' => $student->registration['intake_year'] ?? null])
+            ->with('success', $message.'. The school website removes its copy of the bill the next time it is opened.');
     }
 
     private function registration(int $id): Student

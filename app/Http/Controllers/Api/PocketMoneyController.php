@@ -124,6 +124,10 @@ class PocketMoneyController extends StudentFeesController
         ]);
         $data = $this->details($request, true);
 
+        if (\App\Services\FormOneRegistrations::deleted($school, $who['form_one_reference'])) {
+            return response()->json(['code' => 'deleted', 'message' => 'The school deleted this Form One registration.'], 410);
+        }
+
         $pending = PocketMoneyRequest::withoutGlobalScope('school')->where('school_id', $school->id)
             ->where('form_one_reference', $who['form_one_reference'])->where('status', PocketMoneyRequest::PENDING)->count();
         if ($problem = $this->refuse($school->id, $data, $pending)) {

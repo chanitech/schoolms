@@ -42,6 +42,7 @@ Route::middleware('api.key')->group(function () {
         Route::get('/fees', [\App\Http\Controllers\Api\FormOneController::class, 'fees'])->middleware('throttle:3000,1');
         Route::post('/registrations', [\App\Http\Controllers\Api\FormOneController::class, 'save'])->middleware('throttle:1200,1');
         Route::get('/registrations/{reference}', [\App\Http\Controllers\Api\FormOneController::class, 'show'])->middleware('throttle:3000,1');
+        Route::delete('/registrations/{reference}', [\App\Http\Controllers\Api\FormOneController::class, 'destroy'])->middleware('throttle:300,1');
         Route::post('/registrations/{reference}/payments', [\App\Http\Controllers\Api\FormOneController::class, 'storePayment'])->middleware('throttle:1200,1');
         Route::post('/registrations/{reference}/plan', [\App\Http\Controllers\Api\FormOneController::class, 'plan'])->middleware('throttle:1200,1');
     });
