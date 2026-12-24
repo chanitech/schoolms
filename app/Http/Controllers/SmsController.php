@@ -13,6 +13,7 @@ use App\Services\FirstTermClearance;
 use App\Services\WeeklyFeesSummary;
 use App\Services\SmsService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class SmsController extends Controller
 {
@@ -77,7 +78,7 @@ class SmsController extends Controller
         $settings = ParentSms::settings($school);
         $previews = ParentSms::previews($school, $settings);
         $configured = $this->sms->isConfigured();
-        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary', 'cleared_staff'])
+        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary', 'cleared_staff', 'cleared_parent'])
             ->where('created_at', '>=', now()->subDays(30))->where('status', 'sent')
             ->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category');
 
@@ -139,6 +140,7 @@ class SmsController extends Controller
             'summary_roles' => array_values($data['summary_roles'] ?? []),
             'summary_day'   => (int) ($data['summary_day'] ?? $old['summary_day']),
             'summary_hour'  => (int) ($data['summary_hour'] ?? $old['summary_hour']),
+            'cleared_parent' => $request->boolean('cleared_parent'),
             'cleared_staff' => $request->boolean('cleared_staff'),
             'cleared_roles' => array_values($data['cleared_roles'] ?? []),
             'cleared_day'   => (int) ($data['cleared_day'] ?? $old['cleared_day']),
@@ -150,6 +152,13 @@ class SmsController extends Controller
             'pay_info'      => $old['pay_info'],
         ];
         $school->save();
+
+        if (! $old['cleared_parent'] && $school->sms_settings['cleared_parent']) {
+            // Switched on: students already cleared are old news, so only those cleared from now on are texted.
+            Student::withoutGlobalScopes()->where('school_id', $school->id)->whereNotNull('cleared_for_year')
+                ->where(fn ($q) => $q->whereNull('cleared_told_for_year')->orWhereColumn('cleared_told_for_year', '!=', 'cleared_for_year'))
+                ->update(['cleared_told_for_year' => DB::raw('cleared_for_year')]);
+        }
 
         return redirect()->route('sms.automatic')->with('success', 'Automatic SMS settings saved.');
     }

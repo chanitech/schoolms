@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\FeeAccount;
 use App\Services\FirstTermClearance;
 use App\Services\FormOneRegistrations;
+use App\Services\ParentSms;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Permission;
@@ -176,8 +177,15 @@ class FirstTermClearanceTest extends TestCase
         // One SMS to the parent (the admission, in place of the receipt) and one to the second master.
         $texts = collect($this->texts());
         $this->assertSame(['255754123456', '255713000111'], $texts->pluck('to')->all());
-        $this->assertSame('Mzazi, Neema Mwakalinga amepokelewa rasmi Form 1 B. Namba ya usajili: KASS/2027/0002. Karibu Kitungwa Sec', $texts[0]['message']);
+        $this->assertSame('Mpendwa mzazi, hongera! Neema Mwakalinga amepokelewa rasmi Form 1 B, namba ya usajili KASS/2027/0002. Karibu sana Kitungwa Sec!', $texts[0]['message']);
         $this->assertSame('Mwanafunzi mpya: Neema Mwakalinga (KASS/2027/0002) amepokelewa Form 1 B baada ya kulipa muhula wa kwanza. Kidato cha Kwanza 2027: 1/1.', $texts[1]['message']);
+
+        // The admission SMS told the parent: no "cleared to report" SMS on top of it.
+        $this->school->update(['sms_settings' => $this->school->fresh()->sms_settings + ['cleared_parent' => true]]);
+        $this->travel(11)->minutes();
+        $this->assertSame(0, ParentSms::tellClearedIfDue($this->school->fresh()));
+        $this->assertCount(2, $this->texts());
+        $this->travelBack();
 
         // The website sees it.
         $this->getJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD', ['X-API-Key' => $this->apiKey])->assertOk()
@@ -224,12 +232,62 @@ class FirstTermClearanceTest extends TestCase
         $this->assertSame(2027, (int) $student->fresh()->cleared_for_year);
         $texts = $this->texts();
         $this->assertCount(1, $texts);
-        $this->assertSame('Tumepokea TZS 100,000 kwa Asha Mussa. Ada ya muhula wa kwanza 2027 imekamilika; anaruhusiwa kuripoti Form 2. Risiti #'.str_pad($payment->fresh()->id, 5, '0', STR_PAD_LEFT).'. Kitungwa Sec', $texts[0]['message']);
+        $this->assertSame('Mpendwa mzazi, tumepokea TZS 100,000 kwa Asha Mussa. Ada ya muhula wa kwanza 2027 imekamilika; anakaribishwa kuripoti Form 2. Risiti #'.str_pad($payment->fresh()->id, 5, '0', STR_PAD_LEFT).'. Kitungwa Sec', $texts[0]['message']);
         $this->assertLessThanOrEqual(160, mb_strlen($texts[0]['message']));
 
         // The website's fees lookup carries it.
         $this->postJson('/api/public/student-fees/kitungwa/lookup', ['admission_no' => 'KASS/2025/0040', 'phone' => '0754123456'], ['X-API-Key' => $this->apiKey])
             ->assertOk()->assertJsonPath('clearance.cleared', true)->assertJsonPath('clearance.year', 2027);
+    }
+
+    public function test_the_parent_is_told_once_a_year_that_the_student_may_report(): void
+    {
+        $this->school->update(['sms_settings' => ['cleared_parent' => true, 'language' => 'sw', 'signature' => 'Kitungwa Sec']]);
+        $student = $this->student('KASS/2025/0040', 'Asha', 'Mussa', $this->form2);
+        $this->give($student, $this->classBill($this->form2, $this->y2027, 'School Fees Term 1', 900000), 900000);
+
+        // Paid with the receipt SMS off: cleared, nobody told yet.
+        $this->verify($this->websitePayment($student, 900000, 'NMB-1'));
+        $this->assertSame(2027, (int) $student->fresh()->cleared_for_year);
+        $this->assertSame([], $this->texts());   // the look after that page leaves the receipt 10 minutes to say it
+
+        // Ten minutes on: one SMS to the parent.
+        $this->travel(11)->minutes();
+        $this->assertSame(1, ParentSms::tellClearedIfDue($this->school->fresh()));
+        $texts = $this->texts();
+        $this->assertCount(1, $texts);
+        $this->assertSame('255754123456', $texts[0]['to']);
+        $this->assertSame('Mpendwa mzazi, ada ya muhula wa kwanza 2027 ya Asha Mussa imekamilika. Anakaribishwa kuripoti Form 2. Asante sana. Kitungwa Sec', $texts[0]['message']);
+        $this->assertSame(2027, (int) $student->fresh()->cleared_told_for_year);
+
+        $this->travel(11)->minutes();
+        $this->assertSame(0, ParentSms::tellClearedIfDue($this->school->fresh()));
+
+        // A new first-term bill un-clears the student and paying it clears them again: the parent was already told this year.
+        $this->give($student, $this->classBill($this->form2, $this->y2027, 'Uniform Term 1', 50000, ['term' => 1]), 50000);
+        $this->assertSame('uncleared', FirstTermClearance::check($student->fresh()));
+        $this->verify($this->websitePayment($student, 50000, 'NMB-2'));
+        $this->assertSame(2027, (int) $student->fresh()->cleared_for_year);
+        $this->travel(11)->minutes();
+        $this->assertSame(0, ParentSms::tellClearedIfDue($this->school->fresh()));
+        $this->assertCount(1, $this->texts());
+    }
+
+    public function test_a_receipt_that_says_the_student_may_report_is_the_only_sms(): void
+    {
+        $this->school->update(['sms_settings' => ['receipt' => true, 'cleared_parent' => true, 'language' => 'en', 'signature' => 'Kitungwa Sec']]);
+        $student = $this->student('KASS/2025/0040', 'Asha', 'Mussa', $this->form2);
+        $this->give($student, $this->classBill($this->form2, $this->y2027, 'School Fees Term 1', 900000), 900000);
+
+        $this->verify($payment = $this->websitePayment($student, 900000, 'NMB-1'));
+        $texts = $this->texts();
+        $this->assertCount(1, $texts);
+        $this->assertSame('Received TZS 900,000 for Asha Mussa. First term 2027 fees are complete: welcome to report to Form 2. Receipt #'.str_pad($payment->id, 5, '0', STR_PAD_LEFT).'. Kitungwa Sec', $texts[0]['message']);
+        $this->assertSame(2027, (int) $student->fresh()->cleared_told_for_year);
+
+        $this->travel(11)->minutes();
+        $this->assertSame(0, ParentSms::tellClearedIfDue($this->school->fresh()));
+        $this->assertCount(1, $this->texts());
     }
 
     public function test_a_credit_from_last_year_counts_and_a_student_with_no_bills_of_the_year_is_not_cleared(): void

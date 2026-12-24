@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\ClearedToReportSms;
+use App\Services\ParentSms;
 use App\Services\WeeklyFeesSummary;
 use Closure;
 use Illuminate\Http\Request;
@@ -14,8 +15,10 @@ use Throwable;
  * Sends the open school's timed SMS once their hour has come (SMS ->
  * Automatic SMS), after the response has gone out, so the school needs no
  * cron on the server: the weekly fees summary (WeeklyFeesSummary, at most
- * once a week) and the weekly "cleared to report" count (ClearedToReportSms,
- * at most once a week). Each is one cache read when nothing is due. A
+ * once a week), the weekly "cleared to report" count (ClearedToReportSms,
+ * at most once a week) and the parents of students just cleared to report
+ * (ParentSms::tellClearedIfDue, at most every 10 minutes). Each is one cache
+ * read when nothing is due. A
  * failure is logged and never affects the page.
  */
 class SendDueSchoolSms
@@ -41,6 +44,12 @@ class SendDueSchoolSms
             ClearedToReportSms::sendIfDue(app('currentSchool'));
         } catch (Throwable $e) {
             Log::warning('Cleared to report SMS could not be sent', ['school' => app('currentSchool')->id, 'error' => $e->getMessage()]);
+        }
+
+        try {
+            ParentSms::tellClearedIfDue(app('currentSchool'));
+        } catch (Throwable $e) {
+            Log::warning('Cleared to report parent SMS could not be sent', ['school' => app('currentSchool')->id, 'error' => $e->getMessage()]);
         }
     }
 }

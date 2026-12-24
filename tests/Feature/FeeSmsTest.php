@@ -138,7 +138,7 @@ class FeeSmsTest extends TestCase
         $texts = $this->texts();
         $this->assertCount(1, $texts);
         $this->assertSame('255754123456', $texts[0]['to']);
-        $this->assertSame('Mzazi, malipo ya TZS 500,000 kwa ajili ya Asha Mussa (kumb. NMB7781234) hayakukubaliwa. Sababu: Hayajaonekana kwenye taarifa ya benki. Kitungwa Sec', $texts[0]['message']);
+        $this->assertSame('Mpendwa mzazi, samahani: malipo ya TZS 500,000 ya Asha Mussa (kumb. NMB7781234) hayajakubaliwa. Sababu: Hayajaonekana kwenye taarifa ya benki. Kitungwa Sec', $texts[0]['message']);
         $this->assertSame('not_accepted', SmsLog::withoutGlobalScope('school')->sole()->category);
 
         // Flagging it again sends nothing more.
@@ -158,7 +158,7 @@ class FeeSmsTest extends TestCase
         ]);
 
         $this->actingAs($staffUser)->post(route('finance.payments.flag', $this->websitePayment('crdb', 'CRDB-1')));
-        $this->assertStringContainsString('hayakukubaliwa. Wasiliana na mhasibu 0711000002. Kitungwa Sec', $this->texts()[0]['message']);
+        $this->assertStringContainsString('hayajakubaliwa. Tafadhali wasiliana na mhasibu 0711000002. Kitungwa Sec', $this->texts()[0]['message']);
 
         $this->post(route('finance.payments.flag', $this->websitePayment('crdb', 'CRDB-2')), [
             'note' => str_repeat('Kiasi hakilingani na kilichoingia benki tarehe hiyo ', 4),
@@ -253,7 +253,7 @@ class FeeSmsTest extends TestCase
         $this->actingAs($treasurer)->get(route('sms.balances', ['class_id' => $this->class->id, 'pay_info' => 'Lipa NMB, NBC au CRDB. Maelezo: kass.ac.tz/fees']))
             ->assertOk()
             ->assertSee('Send to 2 parent(s)')
-            ->assertSee('Mzazi, salio la ada ya Asha Mussa (Form 2) ni TZS 1,758,000. Lipa NMB, NBC au CRDB. Maelezo: kass.ac.tz/fees Kitungwa Sec');
+            ->assertSee('Mpendwa mzazi, salio la ada ya Asha Mussa (Form 2) ni TZS 1,758,000. Lipa NMB, NBC au CRDB. Maelezo: kass.ac.tz/fees Asante. Kitungwa Sec');
 
         $this->post(route('sms.balances.send'), ['class_id' => (string) $this->class->id, 'pay_info' => 'Lipa NMB, NBC au CRDB. Maelezo: kass.ac.tz/fees'])
             ->assertRedirect(route('sms.balances', ['class_id' => $this->class->id]))

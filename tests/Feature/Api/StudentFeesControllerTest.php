@@ -324,7 +324,7 @@ class StudentFeesControllerTest extends TestCase
 
         $this->assertCount(1, $sent);
         $this->assertSame('0754 123 456', $sent[0][0]);
-        $this->assertStringContainsString('Received TZS 1,000,000 for Asha Mussa\'s fees. Balance: TZS 758,000.', $sent[0][1]);
+        $this->assertStringContainsString('Dear parent, we have received TZS 1,000,000 for Asha Mussa\'s fees. Balance: TZS 758,000. Receipt #', $sent[0][1]);
     }
 
     private function accountant(): User

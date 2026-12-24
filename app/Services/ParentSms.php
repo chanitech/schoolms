@@ -45,6 +45,7 @@ class ParentSms
         'summary_roles' => ['treasurer', 'accountant'],
         'summary_day' => 1,        // 1 = Monday ... 7 = Sunday
         'summary_hour' => 7,       // from 07:00
+        'cleared_parent' => false, // a student cleared to report: the parent, once per year (tellCleared)
         'cleared_staff' => false,  // once a week: students cleared to report, to the staff in cleared_roles (ClearedToReportSms)
         'cleared_roles' => [],
         'cleared_day' => 1,        // 1 = Monday ... 7 = Sunday
@@ -61,49 +62,65 @@ class ParentSms
 
     public const TEMPLATES = [
         'sw' => [
-            'absence'      => 'Habari {guardian}, {student} ({class}) hakuhudhuria shule leo {date}. Tafadhali wasiliana na shule. {school}',
-            'results'      => 'Mzazi, matokeo ya {exam} yametoka. Ingia kwenye programu ya ShulePRO kuona matokeo ya mwanafunzi wako. {school}',
-            'receipt'      => 'Tumepokea TZS {amount} ya {bill} kwa {student}. Salio: TZS {balance}. Risiti #{receipt}. Asante. {school}',
-            'receipt_form_one' => 'Tumepokea TZS {amount} kwa {student}. Ada ya Kidato cha Kwanza imelipwa yote; aripoti shuleni Januari {year}. Risiti #{receipt}. {school}',
-            'receipt_form_one_short' => 'Tumepokea TZS {amount} kwa {student}. Ada ya Kidato cha Kwanza imelipwa yote; aripoti Januari {year}. {school}',
-            'fee_reminder' => 'Mzazi, kumbukumbu: {bill} ya {student}, salio TZS {balance}, inatakiwa kulipwa {due}. {school}',
-            'fee_due'      => 'Mzazi, leo ni mwisho wa kulipa {bill} ya {student}. Salio: TZS {balance}. {school}',
-            'not_accepted' => 'Mzazi, malipo ya TZS {amount} kwa ajili ya {student} (kumb. {reference}) hayakukubaliwa. {reason} {school}',
+            'absence'      => 'Mpendwa {guardian}, {student} ({class}) hakuhudhuria shule leo {date}. Tafadhali wasiliana nasi. Asante. {school}',
+            'absence_short' => 'Mpendwa mzazi, {student} hakuhudhuria shule leo {date}. Tafadhali wasiliana nasi. {school}',
+            'results'      => 'Mpendwa mzazi, matokeo ya {exam} yametoka. Karibu uyaone kwenye programu ya ShulePRO. Asante. {school}',
+            'results_short' => 'Mpendwa mzazi, matokeo ya {exam} yametoka; yaone kwenye ShulePRO. {school}',
+            'receipt'      => 'Mpendwa mzazi, tumepokea TZS {amount} ya {bill} kwa {student}. Salio ni TZS {balance}. Risiti #{receipt}. Asante sana. {school}',
+            'receipt_short' => 'Tumepokea TZS {amount} ya {bill} kwa {student}. Salio TZS {balance}. Risiti #{receipt}. Asante. {school}',
+            'receipt_form_one' => 'Tumepokea TZS {amount} kwa {student}. Ada ya Kidato cha Kwanza imekamilika; karibu kuripoti shuleni Januari {year}. Risiti #{receipt}. {school}',
+            'receipt_form_one_short' => 'Tumepokea TZS {amount} kwa {student}. Ada ya Kidato cha Kwanza imekamilika; karibu shuleni Januari {year}. Asante. {school}',
+            'fee_reminder' => 'Mpendwa mzazi, tunakukumbusha kwa heshima: salio la {bill} ya {student} ni TZS {balance}, mwisho {due}. Asante. {school}',
+            'fee_reminder_short' => 'Mpendwa mzazi, kumbukumbu: salio la {bill} ya {student} ni TZS {balance}, mwisho {due}. Asante. {school}',
+            'fee_due'      => 'Mpendwa mzazi, leo ni siku ya mwisho ya kulipa {bill} ya {student}. Salio ni TZS {balance}. Asante kwa ushirikiano. {school}',
+            'fee_due_short' => 'Mpendwa mzazi, leo ni mwisho wa kulipa {bill} ya {student}. Salio TZS {balance}. Asante. {school}',
+            'not_accepted' => 'Mpendwa mzazi, samahani: malipo ya TZS {amount} ya {student} (kumb. {reference}) hayajakubaliwa. {reason} {school}',
+            'not_accepted_short' => 'Samahani, malipo ya TZS {amount} ya {student} (kumb. {reference}) hayajakubaliwa. {reason} {school}',
             'reason'       => 'Sababu: {note}.',
-            'reason_call'  => 'Wasiliana na mhasibu {phone}.',
-            'reason_none'  => 'Wasiliana na mhasibu wa shule.',
+            'reason_call'  => 'Tafadhali wasiliana na mhasibu {phone}.',
+            'reason_none'  => 'Tafadhali wasiliana na mhasibu wa shule.',
             'accountant_alert' => 'Malipo mapya ya tovuti: TZS {amount}, {student} ({adm}), {bank}, kumb. {reference}. Yahakiki kwenye ShulePRO.',
-            'admitted'     => 'Mzazi, {student} amepokelewa rasmi {class}. Namba ya usajili: {adm}. Karibu {school}',
-            'admitted_short' => 'Mzazi, {student} amepokelewa {class}. Namba ya usajili: {adm}. {school}',
+            'admitted'     => 'Mpendwa mzazi, hongera! {student} amepokelewa rasmi {class}, namba ya usajili {adm}. Karibu sana {school}!',
+            'admitted_short' => 'Hongera! {student} amepokelewa {class}, namba ya usajili {adm}. Karibu {school}!',
             'admitted_staff' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class} na {by}. Kidato cha Kwanza {year}: {admitted} kati ya {total} wamepokelewa.',
             'admitted_staff_short' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class}. Kidato cha Kwanza {year}: {admitted}/{total} wamepokelewa.',
             'admitted_staff_auto' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class} baada ya kulipa muhula wa kwanza. Kidato cha Kwanza {year}: {admitted}/{total}.',
-            'receipt_cleared' => 'Tumepokea TZS {amount} kwa {student}. Ada ya muhula wa kwanza {year} imekamilika; anaruhusiwa kuripoti {class}. Risiti #{receipt}. {school}',
-            'receipt_cleared_short' => 'Tumepokea TZS {amount} kwa {student}. Muhula wa kwanza {year} umelipwa; anaruhusiwa kuripoti. {school}',
-            'balance'      => 'Mzazi, salio la ada ya {student} ({class}) ni TZS {balance}. {pay} {school}',
-            'balance_short' => 'Mzazi, salio la ada ya {student} ni TZS {balance}. {pay} {school}',
+            'receipt_cleared' => 'Mpendwa mzazi, tumepokea TZS {amount} kwa {student}. Ada ya muhula wa kwanza {year} imekamilika; anakaribishwa kuripoti {class}. Risiti #{receipt}. {school}',
+            'receipt_cleared_short' => 'Tumepokea TZS {amount} kwa {student}. Muhula wa kwanza {year} umelipwa; anakaribishwa kuripoti shuleni. Asante. {school}',
+            'cleared'      => 'Mpendwa mzazi, ada ya muhula wa kwanza {year} ya {student} imekamilika. Anakaribishwa kuripoti {class}. Asante sana. {school}',
+            'cleared_short' => 'Mpendwa mzazi, muhula wa kwanza {year} wa {student} umelipwa; anakaribishwa kuripoti shuleni. Asante. {school}',
+            'balance'      => 'Mpendwa mzazi, salio la ada ya {student} ({class}) ni TZS {balance}. {pay} Asante. {school}',
+            'balance_short' => 'Mpendwa mzazi, salio la ada ya {student} ni TZS {balance}. {pay} {school}',
         ],
         'en' => [
-            'absence'      => 'Hello {guardian}, {student} ({class}) was absent from school today, {date}. Please contact the school. {school}',
-            'results'      => 'Dear parent, {exam} results are out. Open the ShulePRO app to see your child\'s results. {school}',
-            'receipt'      => 'Received TZS {amount} for {student}\'s {bill}. Balance: TZS {balance}. Receipt #{receipt}. Thank you. {school}',
-            'receipt_form_one' => 'Received TZS {amount} for {student}. The Form One bill is fully paid: report to school in January {year}. Receipt #{receipt}. {school}',
-            'receipt_form_one_short' => 'Received TZS {amount} for {student}. Form One bill fully paid: report in January {year}. {school}',
-            'fee_reminder' => 'Dear parent, reminder: {student}\'s {bill} balance of TZS {balance} is due on {due}. {school}',
-            'fee_due'      => 'Dear parent, today is the last day to pay {student}\'s {bill}. Balance: TZS {balance}. {school}',
-            'not_accepted' => 'Dear parent, the payment of TZS {amount} for {student} (ref. {reference}) was not accepted. {reason} {school}',
+            'absence'      => 'Dear {guardian}, {student} ({class}) was absent from school today, {date}. Kindly get in touch with us. Thank you. {school}',
+            'absence_short' => 'Dear parent, {student} was absent from school today, {date}. Kindly contact us. {school}',
+            'results'      => 'Dear parent, the {exam} results are out. You are welcome to view them in the ShulePRO app. Thank you. {school}',
+            'results_short' => 'Dear parent, the {exam} results are out; please view them in ShulePRO. {school}',
+            'receipt'      => 'Dear parent, we have received TZS {amount} for {student}\'s {bill}. Balance: TZS {balance}. Receipt #{receipt}. Thank you. {school}',
+            'receipt_short' => 'Received TZS {amount} for {student}\'s {bill}. Balance: TZS {balance}. Receipt #{receipt}. Thank you. {school}',
+            'receipt_form_one' => 'We have received TZS {amount} for {student}. The Form One bill is fully paid; welcome to school in January {year}. Receipt #{receipt}. {school}',
+            'receipt_form_one_short' => 'Received TZS {amount} for {student}. Form One bill fully paid; welcome to school in January {year}. Thank you. {school}',
+            'fee_reminder' => 'Dear parent, a kind reminder: {student}\'s {bill} balance of TZS {balance} is due on {due}. Thank you. {school}',
+            'fee_reminder_short' => 'Dear parent, reminder: {student}\'s {bill} balance TZS {balance} is due {due}. Thank you. {school}',
+            'fee_due'      => 'Dear parent, today is the last day to pay {student}\'s {bill}. Balance: TZS {balance}. Thank you for your cooperation. {school}',
+            'fee_due_short' => 'Dear parent, today is the last day to pay {student}\'s {bill}. Balance: TZS {balance}. Thank you. {school}',
+            'not_accepted' => 'Dear parent, we are sorry: the payment of TZS {amount} for {student} (ref. {reference}) could not be accepted. {reason} {school}',
+            'not_accepted_short' => 'Sorry, the payment of TZS {amount} for {student} (ref. {reference}) was not accepted. {reason} {school}',
             'reason'       => 'Reason: {note}.',
-            'reason_call'  => 'Please call the accountant on {phone}.',
-            'reason_none'  => 'Please contact the school accountant.',
+            'reason_call'  => 'Kindly call the accountant on {phone}.',
+            'reason_none'  => 'Kindly contact the school accountant.',
             'accountant_alert' => 'New website payment: TZS {amount}, {student} ({adm}), {bank}, ref. {reference}. Please verify it in ShulePRO.',
-            'admitted'     => 'Dear parent, {student} has been admitted to {class}. Admission number: {adm}. Welcome to {school}',
-            'admitted_short' => 'Dear parent, {student} is admitted to {class}. Admission number: {adm}. {school}',
+            'admitted'     => 'Dear parent, congratulations! {student} has been admitted to {class}, admission number {adm}. Welcome to {school}!',
+            'admitted_short' => 'Congratulations! {student} is admitted to {class}, admission number {adm}. Welcome to {school}!',
             'admitted_staff' => 'New student: {student} ({adm}) admitted to {class} by {by}. Form One {year}: {admitted} of {total} admitted.',
             'admitted_staff_short' => 'New student: {student} ({adm}) admitted to {class}. Form One {year}: {admitted}/{total} admitted.',
             'admitted_staff_auto' => 'New student: {student} ({adm}) admitted to {class} after paying the first term. Form One {year}: {admitted}/{total}.',
-            'receipt_cleared' => 'Received TZS {amount} for {student}. First term {year} fees are paid: may report to {class}. Receipt #{receipt}. {school}',
-            'receipt_cleared_short' => 'Received TZS {amount} for {student}. First term {year} paid: may report to school. {school}',
-            'balance'      => 'Dear parent, the fee balance of {student} ({class}) is TZS {balance}. {pay} {school}',
+            'receipt_cleared' => 'Received TZS {amount} for {student}. First term {year} fees are complete: welcome to report to {class}. Receipt #{receipt}. {school}',
+            'receipt_cleared_short' => 'Received TZS {amount} for {student}. First term {year} fees complete: welcome to report to school. Thank you. {school}',
+            'cleared'      => 'Dear parent, the first term {year} fees for {student} are complete. Welcome to report to {class}. Thank you. {school}',
+            'cleared_short' => 'Dear parent, first term {year} fees for {student} are complete: welcome to report to school. {school}',
+            'balance'      => 'Dear parent, the fee balance of {student} ({class}) is TZS {balance}. {pay} Thank you. {school}',
             'balance_short' => 'Dear parent, the fee balance of {student} is TZS {balance}. {pay} {school}',
         ],
     ];
@@ -170,6 +187,8 @@ class ParentSms
                 'reason' => self::render($t['reason'], ['note' => $settings['language'] === 'en' ? 'not found in the bank statement' : 'hayajaonekana benki'])]),
             'accountant_alert' => self::render($t['accountant_alert'], $common + ['amount' => '500,000', 'adm' => '0123', 'bank' => 'NMB Bank', 'reference' => 'NMB7781234']),
             'admitted'     => self::render($t['admitted'], ['class' => 'Form I A', 'adm' => 'KASS/2027/0001'] + $common),
+            'cleared_parent' => self::fit([self::render($t['cleared'], ['year' => FirstTermClearance::year($school) ?? now()->year] + $common),
+                self::render($t['cleared_short'], ['year' => FirstTermClearance::year($school) ?? now()->year] + $common)]),
             'admitted_staff' => self::render($t['admitted_staff'], ['class' => 'Form I A', 'adm' => 'KASS/2027/0001', 'by' => 'Neema Mushi', 'year' => now()->addYear()->year, 'admitted' => 57, 'total' => 300] + $common),
             'balance'      => self::render($t['balance'], $common + ['balance' => '1,185,000', 'pay' => self::clean($settings['pay_info'] ?? '')]),
         ];
@@ -247,13 +266,14 @@ class ParentSms
             $key = "absence:{$student->id}:{$date}";
             if (! $guardian?->phone || $this->alreadySent($key)) continue;
 
-            $msg = self::render($t['absence'], [
+            $vars = [
                 'guardian' => self::guardianName($guardian),
                 'student'  => trim("{$student->first_name} {$student->last_name}"),
                 'class'    => $className,
                 'date'     => Carbon::parse($date)->format('d/m/Y'),
                 'school'   => self::signature($school, $s),
-            ]);
+            ];
+            $msg = self::fit([self::render($t['absence'], $vars), self::render($t['absence_short'], $vars)]);
             $r = $this->sms->sendSingle($guardian->phone, $msg, 'absence', trim("{$guardian->first_name} {$guardian->last_name}"), $key);
             $sent += $r['sent'];
         }
@@ -278,7 +298,8 @@ class ParentSms
         if (! $recipients) return 0;
 
         $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
-        $msg = self::render($t['results'], ['exam' => $exam->name, 'school' => self::signature($school, $s)]);
+        $vars = ['exam' => $exam->name, 'school' => self::signature($school, $s)];
+        $msg = self::fit([self::render($t['results'], $vars), self::render($t['results_short'], $vars)]);
 
         return $this->sms->sendBulk($recipients, $msg, 'results', $key)['sent'];
     }
@@ -329,8 +350,12 @@ class ParentSms
             'year'    => $payment->student->registration['intake_year'] ?? now()->addYear()->year,
             'school'  => self::signature($school, $s),
         ];
+        $clearedYear = $clearance ? (FirstTermClearance::status($payment->student)['year'] ?? null) : null;
+        if ($clearedYear && (int) $payment->student->cleared_told_for_year === (int) $clearedYear) {
+            $clearance = null;   // the parent was already told this year that the student may report: once is enough
+        }
         if ($clearance) {
-            $vars['year'] = FirstTermClearance::status($payment->student)['year'] ?? $vars['year'];
+            $vars['year'] = $clearedYear ?? $vars['year'];
             $vars['class'] = $payment->student->class?->name;
             $msg = self::fit(array_filter([
                 $vars['class'] ? self::render($t['receipt_cleared'], $vars) : null,
@@ -340,10 +365,88 @@ class ParentSms
         } else {
             $msg = $formOne
                 ? self::fit([self::render($t['receipt_form_one'], $vars), self::render($t['receipt_form_one_short'], $vars)])
-                : self::render($t['receipt'], $vars);
+                : self::fit([self::render($t['receipt'], $vars), self::render($t['receipt_short'], $vars)]);
         }
 
-        return $this->sms->sendSingle($guardian->phone, $msg, 'receipt', trim("{$guardian->first_name} {$guardian->last_name}"), $key)['sent'];
+        $sent = $this->sms->sendSingle($guardian->phone, $msg, 'receipt', trim("{$guardian->first_name} {$guardian->last_name}"), $key)['sent'];
+        if ($sent && $clearance && $clearedYear) {
+            // The receipt told the parent the student may report: no second SMS for it (tellCleared).
+            $payment->student->forceFill(['cleared_told_for_year' => $clearedYear])->saveQuietly();
+        }
+
+        return $sent;
+    }
+
+    /**
+     * Tell the parent, once per year, that the student is cleared to report
+     * (FirstTermClearance: the year's first-term fees and any old debt
+     * paid). Skipped when the payment receipt already said so.
+     */
+    public function tellCleared(Student $student, int $year): int
+    {
+        $school = School::find($student->school_id);
+        if (! $school || (int) $student->cleared_told_for_year === $year) return 0;
+        $s = self::settings($school);
+        if (! $s['cleared_parent']) return 0;
+
+        return $this->asSchool($school, function () use ($s, $school, $student, $year) {
+            $student->loadMissing('guardian', 'class');
+            $guardian = $student->guardian;
+            $key = "cleared:{$student->id}:{$year}";
+            // Nobody to text, already texted, or a Form One student whose admission SMS told the parent.
+            if (! $guardian?->phone || $this->alreadySent($key) || $this->alreadySent("admitted:{$student->id}")) {
+                $student->forceFill(['cleared_told_for_year' => $year])->saveQuietly();
+
+                return 0;
+            }
+
+            $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+            $vars = ['student' => self::shortName($student), 'year' => $year, 'class' => $student->class?->name, 'school' => self::signature($school, $s)];
+            $sent = $this->sms->sendSingle($guardian->phone, self::fit(array_filter([
+                $vars['class'] ? self::render($t['cleared'], $vars) : null,
+                self::render($t['cleared_short'], $vars),
+                self::render($t['cleared_short'], ['student' => trim($student->first_name)] + $vars),
+            ])), 'cleared_parent', self::shortName($guardian), $key)['sent'];
+            if ($sent) {
+                $student->forceFill(['cleared_told_for_year' => $year])->saveQuietly();
+            }
+
+            return $sent;
+        });
+    }
+
+    /**
+     * After a page of the school (SendDueSchoolSms) and every hour, at most
+     * every 10 minutes: tell the parents of students cleared to report in the
+     * last 14 days who have not been told yet. The receipt SMS tells most of
+     * them in the same SMS, so a student is only looked at 10 minutes after
+     * being cleared.
+     * Students cleared before this was added were marked told by its
+     * migration, so switching it on never texts old news.
+     *
+     * @return int|null SMS sent, null when it was not time to look
+     */
+    public static function tellClearedIfDue(School $school, ?Carbon $now = null): ?int
+    {
+        $now ??= now();
+        if (! self::settings($school)['cleared_parent'] || ! \Illuminate\Support\Facades\Cache::add("cleared-parent-sweep:{$school->id}", 1, 600)) {
+            return null;
+        }
+        $year = FirstTermClearance::year($school);
+        if (! $year) return 0;
+
+        $started = microtime(true);
+        $sent = 0;
+        $students = Student::withoutGlobalScope('school')->where('school_id', $school->id)->where('status', 'active')
+            ->where('cleared_for_year', $year)->whereBetween('cleared_at', [$now->copy()->subDays(14), $now->copy()->subMinutes(10)])
+            ->where(fn ($q) => $q->whereNull('cleared_told_for_year')->orWhere('cleared_told_for_year', '!=', $year))
+            ->orderBy('cleared_at')->limit(100)->get();
+        foreach ($students as $student) {
+            if (microtime(true) - $started > 20) break;   // the rest at the next look
+            $sent += app(self::class)->tellCleared($student, $year);
+        }
+
+        return $sent;
     }
 
     /**
@@ -390,6 +493,7 @@ class ParentSms
         }
         $variants[] = self::render($t['not_accepted'], $vars + ['reason' => $fallback]);
         $variants[] = self::render($t['not_accepted'], ['student' => trim($student->first_name)] + $vars + ['reason' => $t['reason_none']]);
+        $variants[] = self::render($t['not_accepted_short'], ['student' => trim($student->first_name)] + $vars + ['reason' => $t['reason_none']]);
 
         return $this->sms->sendSingle($phone, self::fit($variants), 'not_accepted', $guardian ? self::shortName($guardian) : $payment->payer_name, $key)['sent'];
     }
@@ -643,13 +747,15 @@ class ParentSms
             $key = 'fee:' . $sb->id . ':' . $sb->due_date->toDateString() . ':' . ($dueToday ? 'due' : 'ahead');
             if ($this->alreadySent($key)) continue;
 
-            $msg = self::render($t[$dueToday ? 'fee_due' : 'fee_reminder'], [
+            $vars = [
                 'bill'    => $sb->bill?->title ?? 'ada',
                 'student' => trim("{$sb->student->first_name} {$sb->student->last_name}"),
                 'balance' => self::money($sb->balance),
                 'due'     => $sb->due_date->format('d/m/Y'),
                 'school'  => self::signature($school, $s),
-            ]);
+            ];
+            $kind = $dueToday ? 'fee_due' : 'fee_reminder';
+            $msg = self::fit([self::render($t[$kind], $vars), self::render($t[$kind.'_short'], $vars)]);
             $sent += $this->sms->sendSingle($guardian->phone, $msg, 'fee_reminder', trim("{$guardian->first_name} {$guardian->last_name}"), $key)['sent'];
         }
 
