@@ -9,14 +9,19 @@ use App\Models\StudentBill;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 /**
- * Once a week (sms:weekly-summary, Monday 07:30) the treasurer and the
- * accountants get one SMS with the year's fees for every student: what is
- * billed, what is paid and the balance, the debt left from earlier years,
- * and the website payments still waiting for verification (an accountant
- * with a fees bank sees their own bank's). Switched on per school under
- * SMS -> Automatic SMS, with the roles to tell.
+ * Once a week the treasurer and the accountants get one SMS with the year's
+ * fees for every student: what is billed, what is paid and the balance, the
+ * debt left from earlier years, and the website payments still waiting for
+ * verification (an accountant with a fees bank sees their own bank's).
+ * Switched on per school under SMS -> Automatic SMS, with the roles to tell
+ * and the day and hour (Monday 07:00 by default).
+ *
+ * No cron is needed: SendDueSchoolSms calls sendIfDue() after a page of the
+ * school is opened, so it goes out with the first visit after the time
+ * chosen. sms:weekly-summary does the same when a cron runs the scheduler.
  */
 class WeeklyFeesSummary
 {
@@ -161,19 +166,55 @@ class WeeklyFeesSummary
             ->values();
     }
 
+    /** This week's sending time: the day and hour chosen (weeks start on Monday). */
+    public static function sendAt(School $school, ?Carbon $now = null): Carbon
+    {
+        $s = ParentSms::settings($school);
+        $day = min(7, max(1, (int) $s['summary_day']));
+
+        return ($now ?? now())->copy()->startOfWeek(Carbon::MONDAY)->addDays($day - 1)->setTime((int) $s['summary_hour'], 0);
+    }
+
     /**
-     * Send this week's summary, once per person per week (a second run in
-     * the same week sends nothing).
+     * Send this week's summary if it is switched on, its time has come and it
+     * has not gone out this week. Cheap when there is nothing to do: one
+     * cache read per page.
+     *
+     * @return array{sent:int, people:int}|null null when nothing was due
+     */
+    public static function sendIfDue(School $school, ?Carbon $now = null): ?array
+    {
+        $now ??= now();
+        if (! ParentSms::settings($school)['weekly_summary'] || $now->lt(self::sendAt($school, $now))) {
+            return null;
+        }
+
+        $done = "weekly-summary-done:{$school->id}:".$now->format('o-\WW');
+        if (Cache::has($done) || ! Cache::add("weekly-summary-lock:{$school->id}", 1, 600)) {
+            return null;
+        }
+
+        try {
+            $result = self::send($school, $now);
+            // Nobody to tell yet (no phones): look again in an hour.
+            Cache::put($done, 1, $result['people'] > 0 ? $now->copy()->endOfWeek(Carbon::SUNDAY) : $now->copy()->addHour());
+
+            return $result;
+        } finally {
+            Cache::forget("weekly-summary-lock:{$school->id}");
+        }
+    }
+
+    /**
+     * Send this week's summary now, once per person per week (a second run
+     * in the same week sends nothing). "Send now" on SMS -> Automatic SMS
+     * calls it directly, also before the summary is switched on.
      *
      * @return array{sent:int, people:int}
      */
     public static function send(School $school, ?Carbon $now = null): array
     {
         $s = ParentSms::settings($school);
-        if (! $s['weekly_summary']) {
-            return ['sent' => 0, 'people' => 0];
-        }
-
         $now ??= now();
         $people = self::recipients($school, (array) $s['summary_roles']);
         if ($people->isEmpty()) {

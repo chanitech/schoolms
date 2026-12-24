@@ -95,6 +95,7 @@ Route::middleware(['auth', 'verified'])->prefix('sms')->name('sms.')->group(func
     Route::post('/send', [\App\Http\Controllers\SmsController::class, 'send'])->name('send');
     Route::get('/automatic', [\App\Http\Controllers\SmsController::class, 'automatic'])->name('automatic');
     Route::post('/automatic', [\App\Http\Controllers\SmsController::class, 'saveAutomatic'])->name('automatic.save');
+    Route::post('/automatic/summary', [\App\Http\Controllers\SmsController::class, 'sendSummary'])->name('automatic.summary');
     Route::get('/balances', [\App\Http\Controllers\SmsController::class, 'balances'])->name('balances');
     Route::post('/balances', [\App\Http\Controllers\SmsController::class, 'sendBalances'])->name('balances.send');
 });

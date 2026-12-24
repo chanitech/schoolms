@@ -43,7 +43,7 @@
                         'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website, the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it.'],
                         'admitted'     => ['fas fa-user-check', 'Form One student admitted → parent', 'When the school admits a Form One registration (Students Management → Form One registrations → Admit), the parent gets the class and the admission number.'],
                         'admitted_staff' => ['fas fa-user-graduate', 'Form One student admitted → staff', 'The staff in the roles ticked below (for example the second master or the registrar) get one SMS per admission, with how many of the year\'s Form One are admitted so far. The person who admitted the student is not texted.'],
-                        'weekly_summary' => ['fas fa-chart-pie', 'Weekly fees summary → treasurer and accountants', 'Every Monday at 07:30 the staff in the roles ticked below get one SMS with the year\'s fees for all students (Form One registrations included): billed, paid, balance, the debt left from earlier years and the website payments waiting for verification. An accountant with a fees bank (Staff → Fees bank) sees their own bank\'s waiting payments. The preview uses today\'s figures.'],
+                        'weekly_summary' => ['fas fa-chart-pie', 'Weekly fees summary → treasurer and accountants', 'Once a week, on the day and from the hour chosen below, the staff in the roles ticked get one SMS with the year\'s fees for all students (Form One registrations included): billed, paid, balance, the debt left from earlier years and the website payments waiting for verification. An accountant with a fees bank (Staff → Fees bank) sees their own bank\'s waiting payments. It goes out the first time anyone opens ShulePRO after that time, so nothing has to be set up on the server. The preview uses today\'s figures.'],
                     ];
                 @endphp
                 <div class="card card-outline card-primary">
@@ -110,9 +110,34 @@
                                                     @elseif($summaryStaff->isEmpty())
                                                         Nobody in these roles has a phone on their staff record, so nobody is told yet.
                                                     @else
-                                                        Told every Monday ({{ $summaryStaff->count() }} SMS a week): {{ $summaryStaff->pluck('name')->implode(', ') }}.
+                                                        Told every week ({{ $summaryStaff->count() }} SMS a week): {{ $summaryStaff->pluck('name')->implode(', ') }}.
                                                     @endif
                                                 </div>
+                                                @php
+                                                    $days = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'];
+                                                @endphp
+                                                <div class="form-inline mt-2">
+                                                    <label class="mr-2" for="summary_day">Send on</label>
+                                                    <select name="summary_day" id="summary_day" class="form-control form-control-sm mr-2" {{ $canEdit ? '' : 'disabled' }}>
+                                                        @foreach($days as $n => $day)
+                                                            <option value="{{ $n }}" {{ (int) $settings['summary_day'] === $n ? 'selected' : '' }}>{{ $day }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                    <label class="mr-2" for="summary_hour">from</label>
+                                                    <select name="summary_hour" id="summary_hour" class="form-control form-control-sm" {{ $canEdit ? '' : 'disabled' }}>
+                                                        @foreach(range(5, 20) as $hour)
+                                                            <option value="{{ $hour }}" {{ (int) $settings['summary_hour'] === $hour ? 'selected' : '' }}>{{ sprintf('%02d:00', $hour) }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                                @if($canEdit)
+                                                    <button type="submit" class="btn btn-sm btn-outline-primary mt-2"
+                                                            formaction="{{ route('sms.automatic.summary') }}"
+                                                            onclick="return confirm('Send this week\'s summary now to the staff in the roles saved? Each SMS is paid for.')">
+                                                        <i class="fas fa-paper-plane mr-1"></i>Send this week's summary now
+                                                    </button>
+                                                    <div class="text-muted mt-1">Uses the roles saved: save first if you changed them. Each person gets it once a week.</div>
+                                                @endif
                                             </div>
                                         @endif
                                     </div>

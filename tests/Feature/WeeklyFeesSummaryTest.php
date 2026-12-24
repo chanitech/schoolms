@@ -185,7 +185,7 @@ class WeeklyFeesSummaryTest extends TestCase
         $this->assertSame([], $this->texts());
     }
 
-    public function test_big_figures_still_fit_in_one_sms_and_it_runs_on_monday_morning(): void
+    public function test_big_figures_still_fit_in_one_sms_and_a_cron_would_check_every_hour(): void
     {
         $figures = ['year' => 2027, 'students' => 1450, 'billed' => 4567890000, 'paid' => 1234560000, 'balance' => 3333330000,
             'earlier' => 123456000, 'waiting' => ['count' => 125, 'amount' => 98765000], 'banks' => ['crdb' => ['count' => 77, 'amount' => 45678000]]];
@@ -198,7 +198,7 @@ class WeeklyFeesSummaryTest extends TestCase
             }
         }
 
-        $this->artisan('schedule:list')->expectsOutputToContain('30 7 * * 1  php artisan sms:weekly-summary')->assertSuccessful();
+        $this->artisan('schedule:list')->expectsOutputToContain('0  * * * *  php artisan sms:weekly-summary')->assertSuccessful();
     }
 
     public function test_the_settings_page_switches_it_on_with_the_roles_and_shows_todays_figures(): void
@@ -222,6 +222,79 @@ class WeeklyFeesSummaryTest extends TestCase
         $this->assertSame(['treasurer'], $settings['summary_roles']);
 
         app()->instance('currentSchool', $this->school->fresh());
-        $this->get(route('sms.automatic'))->assertSee('Told every Monday (1 SMS a week)');
+        $this->get(route('sms.automatic'))->assertSee('Told every week (1 SMS a week)');
+
+        // The day and hour are saved too.
+        $this->post(route('sms.automatic.save'), [
+            'weekly_summary' => '1', 'summary_roles' => ['treasurer'], 'summary_day' => 5, 'summary_hour' => 16, 'language' => 'sw', 'reminder_days' => 3,
+        ])->assertRedirect(route('sms.automatic'));
+        $settings = ParentSms::settings($this->school->fresh());
+        $this->assertSame([5, 16], [$settings['summary_day'], $settings['summary_hour']]);
+        $this->post(route('sms.automatic.save'), ['summary_day' => 9, 'language' => 'sw', 'reminder_days' => 3])->assertSessionHasErrors('summary_day');
+    }
+
+    public function test_it_goes_out_with_the_first_page_opened_after_the_time_chosen_without_a_cron(): void
+    {
+        $treasurer = $this->staff('treasurer', '0713000001');
+        $this->staff('accountant', '0713000002', 'nmb');
+        $this->school->update(['sms_settings' => ['weekly_summary' => true, 'summary_day' => 1, 'summary_hour' => 8]]);
+        $school = $this->school->fresh();
+
+        // Monday 07:30: not yet (08:00 was chosen).
+        $this->assertNull(WeeklyFeesSummary::sendIfDue($school));
+        $this->assertSame([], $this->texts());
+
+        // Monday 08:05: the next page anybody opens sends it, after the page has gone out.
+        Carbon::setTestNow('2026-12-28 08:05:00');
+        $this->actingAs($treasurer);
+        app()->instance('currentSchool', $school);
+        $this->get(route('dashboard'));
+        $this->assertCount(2, $this->texts());
+
+        // Later pages that week send nothing more.
+        Carbon::setTestNow('2026-12-31 12:00:00');
+        $this->assertNull(WeeklyFeesSummary::sendIfDue($school));
+        $this->get(route('dashboard'));
+        $this->assertCount(2, Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send')));
+
+        // The next Monday it goes again.
+        Carbon::setTestNow('2027-01-04 09:00:00');
+        $this->assertSame(['sent' => 2, 'people' => 2], WeeklyFeesSummary::sendIfDue($school));
+        $this->assertCount(4, Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send')));
+    }
+
+    public function test_a_later_day_waits_for_that_day_and_nothing_goes_while_switched_off(): void
+    {
+        $this->staff('treasurer', '0713000001');
+        $this->school->update(['sms_settings' => ['weekly_summary' => true, 'summary_day' => 5, 'summary_hour' => 16]]);
+
+        $this->assertSame('2027-01-01 16:00', WeeklyFeesSummary::sendAt($this->school->fresh())->format('Y-m-d H:i'));
+        $this->assertNull(WeeklyFeesSummary::sendIfDue($this->school->fresh()));                           // Monday
+        $this->assertNotNull(WeeklyFeesSummary::sendIfDue($this->school->fresh(), Carbon::parse('2027-01-01 16:10')));
+
+        $this->school->update(['sms_settings' => ['weekly_summary' => false]]);
+        $this->assertNull(WeeklyFeesSummary::sendIfDue($this->school->fresh(), Carbon::parse('2027-01-08 09:00')));
+        $this->assertCount(1, $this->texts());
+    }
+
+    public function test_send_now_texts_the_roles_saved_once_a_week(): void
+    {
+        $admin = $this->staff('treasurer', '0713000001');
+        $admin->assignRole(Role::findOrCreate('Admin', 'web'));
+        $admin->givePermissionTo(\Spatie\Permission\Models\Permission::findOrCreate('send sms', 'web'));
+        $this->staff('accountant', '0713000002', 'crdb');
+        $this->actingAs($admin);
+        app()->instance('currentSchool', $this->school);   // the summary is still switched off: Send now works anyway
+
+        $this->post(route('sms.automatic.summary'))->assertRedirect(route('sms.automatic'))
+            ->assertSessionHas('success', 'Weekly summary sent to 2 of 2 staff.');
+        $this->assertStringEndsWith('Yanasubiri uhakiki CRDB: 1 (100,000).', $this->texts()['255713000002']);
+
+        $this->post(route('sms.automatic.summary'))
+            ->assertSessionHas('error', 'This week\'s summary has already been sent to everyone in the roles saved.');
+        $this->assertCount(2, $this->texts());
+
+        $teacher = $this->staff('Teacher', '0713000009');
+        $this->actingAs($teacher)->post(route('sms.automatic.summary'))->assertForbidden();
     }
 }
