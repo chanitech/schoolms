@@ -202,7 +202,7 @@ class FormOneRegistrationsTest extends TestCase
         // Fully paid: one SMS that also says the student may report.
         $sent = Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))->map(fn ($pair) => $pair[0]['message'])->values()->all();
         $this->assertCount(1, $sent);
-        $this->assertStringContainsString('Ada ya Kidato cha Kwanza imelipwa yote; aripoti Januari 2027', $sent[0]);
+        $this->assertStringContainsString('Ada ya Kidato cha Kwanza imekamilika; karibu shuleni Januari 2027', $sent[0]);
         $this->assertLessThanOrEqual(160, mb_strlen($sent[0]));
     }
 
@@ -401,7 +401,7 @@ class FormOneRegistrationsTest extends TestCase
         $texts = $this->texts();
         $this->assertCount(2, $texts);
         $this->assertSame('255754123456', $texts[0]['to']);
-        $this->assertSame('Mzazi, Neema Mwakalinga amepokelewa rasmi Form 1. Namba ya usajili: KASS/2027/0001. Karibu Kitungwa Sec', $texts[0]['message']);
+        $this->assertSame('Mpendwa mzazi, hongera! Neema Mwakalinga amepokelewa rasmi Form 1, namba ya usajili KASS/2027/0001. Karibu sana Kitungwa Sec!', $texts[0]['message']);
         $this->assertSame('255713000111', $texts[1]['to']);
         $this->assertSame('Mwanafunzi mpya: Neema Mwakalinga (KASS/2027/0001) amepokelewa Form 1 na Grace Mushi. Kidato cha Kwanza 2027: 1 kati ya 2 wamepokelewa.', $texts[1]['message']);
         foreach ($texts as $text) {

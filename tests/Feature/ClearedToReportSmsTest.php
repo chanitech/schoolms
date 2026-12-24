@@ -199,4 +199,30 @@ class ClearedToReportSmsTest extends TestCase
         app()->instance('currentSchool', $this->school->fresh());
         $this->get(route('sms.automatic'))->assertSee('Told: Rehema Registrar.');
     }
+
+    public function test_switching_on_the_parents_sms_leaves_out_students_already_cleared(): void
+    {
+        $admin = User::factory()->create(['school_id' => $this->school->id]);
+        $admin->assignRole(Role::findOrCreate('Admin', 'web'));
+        $admin->givePermissionTo(Permission::findOrCreate('send sms', 'web'));
+        $this->actingAs($admin);
+        app()->instance('currentSchool', $this->school);
+
+        $this->get(route('sms.automatic'))->assertOk()
+            ->assertSee('Student cleared to report → parent (once a year)', false)
+            ->assertSee('Mpendwa mzazi, ada ya muhula wa kwanza 2027 ya Juma Hassan imekamilika. Anakaribishwa kuripoti Form II A. Asante sana.');
+
+        $old = $this->student('KASS/2025/0077', 'Asha');
+        $this->pays('KASS/2025/0077');
+        $this->assertSame(2027, (int) $old->fresh()->cleared_for_year);
+        $this->assertNull($old->fresh()->cleared_told_for_year);
+
+        $this->post(route('sms.automatic.save'), ['cleared_parent' => '1', 'language' => 'sw', 'reminder_days' => 3])->assertRedirect(route('sms.automatic'));
+        $this->assertTrue(ParentSms::settings($this->school->fresh())['cleared_parent']);
+        $this->assertSame(2027, (int) $old->fresh()->cleared_told_for_year);   // old news: not texted
+
+        $this->travel(11)->minutes();
+        $this->assertSame(0, ParentSms::tellClearedIfDue($this->school->fresh()));
+        $this->assertSame([], $this->texts());
+    }
 }
