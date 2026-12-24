@@ -178,6 +178,7 @@ class FirstTermClearance
         if ($status['cleared'] && (int) $student->cleared_for_year !== $status['year']) {
             $student->forceFill(['cleared_for_year' => $status['year'], 'cleared_at' => now()])->saveQuietly();
             self::bag('changed')[$student->id] = 'cleared';
+            ParentSms::tellClearedSoon($student->id, $status['year']);   // the parent's SMS, at the end of this request
 
             return 'cleared';
         }

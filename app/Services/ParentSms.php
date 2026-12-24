@@ -386,7 +386,7 @@ class ParentSms
      */
     public function tellCleared(Student $student, int $year): int
     {
-        return $this->clearedOutcome($student, $year) === 'sent' ? 1 : 0;
+        return $this->clearedOutcome($student->fresh() ?? $student, $year) === 'sent' ? 1 : 0;
     }
 
     /** @return string 'sent', 'skipped' (nothing to send, now counted as told) or 'failed' (tried again later) */
@@ -426,6 +426,45 @@ class ParentSms
         });
     }
 
+    /**
+     * A student was just cleared to report: text the parent at once, at the
+     * very end of this request. That is after the payment receipt, which
+     * says it in the same SMS when it can and then marks the parent told, so
+     * nobody gets it twice. Up to 45 seconds of sending (after a "Check now"
+     * that clears many at once); the rest goes with tellClearedIfDue.
+     */
+    public static function tellClearedSoon(int $studentId, int $year): void
+    {
+        $key = self::class.'.cleared-soon';
+        if (! app()->bound($key)) {
+            app()->instance($key, new \ArrayObject());
+        }
+        $waiting = app($key);
+        $first = count($waiting) === 0;
+        $waiting[$studentId] = $year;
+        if (! $first) {
+            return;
+        }
+
+        // Registered now, it runs after every end-of-request step registered before it, the receipt included.
+        app()->terminating(function () use ($waiting) {
+            $started = microtime(true);
+            $students = $waiting->getArrayCopy();
+            $waiting->exchangeArray([]);
+            foreach ($students as $id => $year) {
+                if (microtime(true) - $started > 45) {
+                    break;   // the rest with tellClearedIfDue
+                }
+                try {
+                    $student = Student::withoutGlobalScopes(['school', 'admitted'])->find($id);
+                    $student && app(self::class)->tellCleared($student, $year);
+                } catch (\Throwable $e) {
+                    Log::error('Cleared to report parent SMS failed: '.$e->getMessage(), ['student' => $id, 'exception' => $e]);
+                }
+            }
+        });
+    }
+
     /** Students cleared to report this year whose parent has not been told yet. */
     private static function clearedNotTold(School $school, int $year)
     {
@@ -444,12 +483,12 @@ class ParentSms
 
     /**
      * After a page of the school (SendDueSchoolSms) and every hour: tell the
-     * parents of students cleared to report this year who have not been told
-     * yet, those cleared before the SMS was switched on included. The
-     * receipt SMS tells most of them in the same SMS, so a student is only
-     * looked at 10 minutes after being cleared. About 20 seconds of sending
-     * per look: every minute while parents are waiting, else every 10
-     * minutes. Three refusals in a row (no credit?) wait an hour.
+     * parents still waiting, those cleared before the SMS was switched on
+     * included, and any whose SMS failed. A student just cleared is texted
+     * at once by tellClearedSoon, so this looks only at students cleared at
+     * least 2 minutes ago. Up to 45 seconds of sending per look: every
+     * minute while parents are waiting, else every 10 minutes. Three
+     * refusals in a row (no credit?) wait an hour.
      *
      * @return int|null SMS sent, null when it was not time to look
      */
@@ -468,10 +507,10 @@ class ParentSms
         $looked = 0;
         $refusedInARow = 0;
         $sms = app(self::class);
-        $students = self::clearedNotTold($school, $year)->where('cleared_at', '<=', $now->copy()->subMinutes(10))
+        $students = self::clearedNotTold($school, $year)->where('cleared_at', '<=', $now->copy()->subMinutes(2))
             ->orderBy('cleared_at')->orderBy('id')->limit(100)->get();
         foreach ($students as $student) {
-            if (microtime(true) - $started > 20) break;   // the rest at the next look
+            if (microtime(true) - $started > 45) break;   // the rest at the next look
             $looked++;
             $outcome = $sms->clearedOutcome($student, $year);
             if ($outcome === 'failed') {
