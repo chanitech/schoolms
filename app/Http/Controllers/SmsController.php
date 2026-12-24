@@ -89,9 +89,9 @@ class SmsController extends Controller
         $previews['weekly_summary'] = WeeklyFeesSummary::message(WeeklyFeesSummary::figures($school), $settings['language'], null);
         $summaryStaff = WeeklyFeesSummary::recipients($school, (array) $settings['summary_roles']);
 
-        // The daily "cleared to report" count, with sample numbers, and who gets it.
-        $previews['cleared_staff'] = ClearedToReportSms::message(['new' => 23, 'year' => FirstTermClearance::year($school) ?? now()->year,
-            'since' => now()->subDay()->setTime((int) $settings['cleared_hour'], 0), 'cleared' => 341, 'total' => 610], $settings['language']);
+        // The weekly "cleared to report" count, with sample numbers, and who gets it.
+        $previews['cleared_staff'] = ClearedToReportSms::message(['new' => 87, 'year' => FirstTermClearance::year($school) ?? now()->year,
+            'since' => ClearedToReportSms::sendAt($school)->subWeek(), 'cleared' => 341, 'total' => 610], $settings['language']);
         $clearedStaff = ParentSms::admissionStaff((array) $settings['cleared_roles']);
 
         return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff', 'clearedStaff'));
@@ -116,7 +116,8 @@ class SmsController extends Controller
             'summary_hour'     => 'nullable|integer|between:5,20',
             'cleared_roles'    => 'nullable|array',
             'cleared_roles.*'  => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
-            'cleared_hour'     => 'nullable|integer|between:5,22',
+            'cleared_day'      => 'nullable|integer|between:1,7',
+            'cleared_hour'     => 'nullable|integer|between:5,20',
         ], [
             'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
         ]);
@@ -140,6 +141,7 @@ class SmsController extends Controller
             'summary_hour'  => (int) ($data['summary_hour'] ?? $old['summary_hour']),
             'cleared_staff' => $request->boolean('cleared_staff'),
             'cleared_roles' => array_values($data['cleared_roles'] ?? []),
+            'cleared_day'   => (int) ($data['cleared_day'] ?? $old['cleared_day']),
             'cleared_hour'  => (int) ($data['cleared_hour'] ?? $old['cleared_hour']),
             'language'      => $data['language'],
             'reminder_days' => (int) $data['reminder_days'],

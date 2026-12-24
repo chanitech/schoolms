@@ -11,7 +11,7 @@ class SendClearedToReportSms extends Command
 {
     protected $signature = 'sms:cleared-to-report {--school= : Only this school id}';
 
-    protected $description = 'Text the staff chosen (for example the registrar) how many students were cleared to report since the last SMS, once a day from the hour set under SMS -> Automatic SMS.';
+    protected $description = 'Text the staff chosen (for example the registrar) how many students were cleared to report since the last SMS, once a week on the day and hour set under SMS -> Automatic SMS.';
 
     public function handle(): int
     {
@@ -27,7 +27,7 @@ class SendClearedToReportSms extends Command
             try {
                 $r = ClearedToReportSms::sendIfDue($school);
                 $this->info($r === null
-                    ? "{$school->name}: not due (or already sent today)"
+                    ? "{$school->name}: not due (or already sent this week)"
                     : "{$school->name}: {$r['new']} newly cleared, {$r['sent']} SMS sent");
             } finally {
                 app()->forgetInstance('currentSchool');

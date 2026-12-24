@@ -65,7 +65,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('fees:clearance')->dailyAt('05:30')->withoutOverlapping();
         // The weekly fees summary, if a cron runs the scheduler; otherwise SendDueSchoolSms sends it.
         $schedule->command('sms:weekly-summary')->hourly()->withoutOverlapping();
-        // The daily "cleared to report" count to the registrar, likewise.
+        // The weekly "cleared to report" count to the registrar, likewise.
         $schedule->command('sms:cleared-to-report')->hourly()->withoutOverlapping();
     })
     ->create();

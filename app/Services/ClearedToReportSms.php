@@ -9,15 +9,16 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Once a day the staff in the roles chosen (for example the registrar) get
- * one SMS with how many students were cleared to report since the last one
- * (FirstTermClearance: the year's first-term fees and any old debt paid)
- * and the total so far. Nothing is sent on a day nobody was cleared, and the
- * names are on Students -> Cleared to report. Switched on under SMS ->
- * Automatic SMS ("Students cleared to report -> staff").
+ * Once a week (the user chose weekly to keep the SMS cost low) the staff in
+ * the roles chosen (for example the registrar) get one SMS with how many
+ * students were cleared to report since the last one (FirstTermClearance:
+ * the year's first-term fees and any old debt paid) and the total so far.
+ * Nothing is sent in a week nobody was cleared, and the names are on
+ * Students -> Cleared to report. Switched on under SMS -> Automatic SMS
+ * ("Students cleared to report -> staff"), with the day and hour.
  *
  * No cron is needed: SendDueSchoolSms calls sendIfDue() after a page of the
- * school is opened, so it goes out with the first visit after the hour
+ * school is opened, so it goes out with the first visit after the time
  * chosen. sms:cleared-to-report does the same when a cron runs the
  * scheduler.
  */
@@ -50,7 +51,7 @@ class ClearedToReportSms
 
     /**
      * The students cleared since the last SMS (else since the start of the
-     * day), and the cleared and total counts of the Cleared to report page.
+     * week), and the cleared and total counts of the Cleared to report page.
      *
      * @return array{year:?int, since:Carbon, new:int, cleared:int, total:int}
      */
@@ -60,7 +61,7 @@ class ClearedToReportSms
         $year = FirstTermClearance::year($school);
         $last = SmsLog::withoutGlobalScope('school')->where('school_id', $school->id)
             ->where('category', 'cleared_staff')->where('status', 'sent')->max('created_at');
-        $since = $last ? Carbon::parse($last) : $now->copy()->startOfDay();
+        $since = $last ? Carbon::parse($last) : $now->copy()->startOfWeek(Carbon::MONDAY);
 
         if ($year === null) {
             return ['year' => null, 'since' => $since, 'new' => 0, 'cleared' => 0, 'total' => 0];
@@ -83,28 +84,36 @@ class ClearedToReportSms
         ];
     }
 
+    /** This week's sending time: the day and hour chosen (weeks start on Monday). */
+    public static function sendAt(School $school, ?Carbon $now = null): Carbon
+    {
+        $s = ParentSms::settings($school);
+        $day = min(7, max(1, (int) $s['cleared_day']));
+
+        return ($now ?? now())->copy()->startOfWeek(Carbon::MONDAY)->addDays($day - 1)->setTime((int) $s['cleared_hour'], 0);
+    }
+
     /**
-     * Send today's SMS if it is switched on, the hour has come and it has not
-     * gone out today. One cache read per page when nothing is due.
+     * Send this week's SMS if it is switched on, its time has come and it has
+     * not gone out this week. One cache read per page when nothing is due.
      *
      * @return array{sent:int, new:int}|null null when nothing was due
      */
     public static function sendIfDue(School $school, ?Carbon $now = null): ?array
     {
         $now ??= now();
-        $s = ParentSms::settings($school);
-        if (! $s['cleared_staff'] || $now->lt($now->copy()->setTime((int) $s['cleared_hour'], 0))) {
+        if (! ParentSms::settings($school)['cleared_staff'] || $now->lt(self::sendAt($school, $now))) {
             return null;
         }
 
-        $done = "cleared-to-report-sms:{$school->id}:".$now->toDateString();
+        $done = "cleared-to-report-sms:{$school->id}:".$now->format('o-\WW');
         if (Cache::has($done) || ! Cache::add("cleared-to-report-sms-lock:{$school->id}", 1, 600)) {
             return null;
         }
 
         try {
             $result = self::send($school, $now);
-            Cache::put($done, 1, $now->copy()->endOfDay());
+            Cache::put($done, 1, $now->copy()->endOfWeek(Carbon::SUNDAY));
 
             return $result;
         } finally {
@@ -127,9 +136,9 @@ class ClearedToReportSms
             return ['sent' => 0, 'new' => 0];
         }
 
-        $key = "cleared_staff:{$school->id}:".$now->toDateString();
+        $key = "cleared_staff:{$school->id}:".$now->format('o-\WW');
         if (SmsLog::withoutGlobalScope('school')->where('dedupe_key', $key)->where('status', 'sent')->exists()) {
-            return ['sent' => 0, 'new' => $figures['new']];      // already sent today
+            return ['sent' => 0, 'new' => $figures['new']];      // already sent this week
         }
         $sent = app(SmsService::class)->sendBulk($people->all(), self::message($figures, $s['language']), 'cleared_staff', $key)['sent'];
 

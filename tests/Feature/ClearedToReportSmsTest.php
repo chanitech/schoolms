@@ -22,7 +22,7 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * Once a day the registrar (or whichever roles the school ticks) gets one
+ * Once a week the registrar (or whichever roles the school ticks) gets one
  * SMS with how many students were cleared to report since the last one.
  */
 class ClearedToReportSmsTest extends TestCase
@@ -109,41 +109,43 @@ class ClearedToReportSmsTest extends TestCase
             ->values()->all();
     }
 
-    public function test_the_registrar_gets_one_sms_a_day_with_the_students_cleared_since_the_last(): void
+    public function test_the_registrar_gets_one_sms_a_week_with_the_students_cleared_since_the_last(): void
     {
-        $this->settings(['cleared_staff' => true, 'cleared_roles' => ['Registrar'], 'cleared_hour' => 18]);
+        // Fridays from 16:00. Today is Tuesday 5 January.
+        $this->settings(['cleared_staff' => true, 'cleared_roles' => ['Registrar'], 'cleared_day' => 5, 'cleared_hour' => 16]);
         $this->pays('0001');
         Carbon::setTestNow('2027-01-05 11:00:00');
         $this->pays('0002');
 
-        // Before 18:00 nothing goes.
+        // Before Friday 16:00 nothing goes.
+        $this->assertSame('2027-01-08 16:00', ClearedToReportSms::sendAt($this->school)->format('Y-m-d H:i'));
         $this->assertNull(ClearedToReportSms::sendIfDue($this->school));
 
-        // After 18:00 the next page anybody opens sends it, after the page has gone out.
-        Carbon::setTestNow('2027-01-05 18:20:00');
+        // After Friday 16:00 the next page anybody opens sends it, after the page has gone out.
+        Carbon::setTestNow('2027-01-08 16:20:00');
         $this->actingAs($this->registrar);
         app()->instance('currentSchool', $this->school);
         $this->get(route('dashboard'));
 
         $this->assertSame([[
             'to' => '255713000001',
-            'message' => 'Wanafunzi 2 wamekidhi kuripoti 2027 tangu 05/01 00:00. Jumla: 2 kati ya 4. Orodha: ShulePRO > Cleared to report.',
+            'message' => 'Wanafunzi 2 wamekidhi kuripoti 2027 tangu 04/01 00:00. Jumla: 2 kati ya 4. Orodha: ShulePRO > Cleared to report.',
         ]], $this->texts());
         $this->assertSame('cleared_staff', SmsLog::withoutGlobalScope('school')->sole()->category);
 
-        // Later pages that day send nothing more.
-        Carbon::setTestNow('2027-01-05 21:00:00');
+        // Later pages that week send nothing more.
+        Carbon::setTestNow('2027-01-09 10:00:00');
         $this->pays('0003');
         $this->get(route('dashboard'));
         $this->assertCount(1, $this->texts());
 
-        // The next day: only who was cleared since the last SMS.
-        Carbon::setTestNow('2027-01-06 18:05:00');
+        // The next Friday: only who was cleared since the last SMS.
+        Carbon::setTestNow('2027-01-15 16:05:00');
         $this->assertSame(['sent' => 1, 'new' => 1], ClearedToReportSms::sendIfDue($this->school));
-        $this->assertSame('Wanafunzi 1 wamekidhi kuripoti 2027 tangu 05/01 18:20. Jumla: 3 kati ya 4. Orodha: ShulePRO > Cleared to report.', $this->texts()[1]['message']);
+        $this->assertSame('Wanafunzi 1 wamekidhi kuripoti 2027 tangu 08/01 16:20. Jumla: 3 kati ya 4. Orodha: ShulePRO > Cleared to report.', $this->texts()[1]['message']);
 
-        // A day nobody was cleared sends nothing.
-        Carbon::setTestNow('2027-01-07 19:00:00');
+        // A week nobody was cleared sends nothing.
+        Carbon::setTestNow('2027-01-22 17:00:00');
         $this->assertSame(['sent' => 0, 'new' => 0], ClearedToReportSms::sendIfDue($this->school));
         $this->assertCount(2, $this->texts());
     }
@@ -173,7 +175,7 @@ class ClearedToReportSmsTest extends TestCase
         }
     }
 
-    public function test_the_settings_page_switches_it_on_with_the_registrar_and_the_hour(): void
+    public function test_the_settings_page_switches_it_on_with_the_registrar_the_day_and_the_hour(): void
     {
         $admin = User::factory()->create(['school_id' => $this->school->id]);
         $admin->assignRole(Role::findOrCreate('Admin', 'web'));
@@ -182,17 +184,17 @@ class ClearedToReportSmsTest extends TestCase
         app()->instance('currentSchool', $this->school);
 
         $this->get(route('sms.automatic'))->assertOk()
-            ->assertSee('Students cleared to report → staff (once a day)', false)
-            ->assertSee('Wanafunzi 23 wamekidhi kuripoti 2027');
+            ->assertSee('Students cleared to report → staff (once a week)', false)
+            ->assertSee('Wanafunzi 87 wamekidhi kuripoti 2027');
 
         $this->post(route('sms.automatic.save'), [
-            'cleared_staff' => '1', 'cleared_roles' => ['Registrar'], 'cleared_hour' => 17, 'language' => 'sw', 'reminder_days' => 3,
+            'cleared_staff' => '1', 'cleared_roles' => ['Registrar'], 'cleared_day' => 5, 'cleared_hour' => 16, 'language' => 'sw', 'reminder_days' => 3,
         ])->assertRedirect(route('sms.automatic'));
 
         $settings = ParentSms::settings($this->school->fresh());
         $this->assertTrue($settings['cleared_staff']);
         $this->assertSame(['Registrar'], $settings['cleared_roles']);
-        $this->assertSame(17, $settings['cleared_hour']);
+        $this->assertSame([5, 16], [$settings['cleared_day'], $settings['cleared_hour']]);
 
         app()->instance('currentSchool', $this->school->fresh());
         $this->get(route('sms.automatic'))->assertSee('Told: Rehema Registrar.');
