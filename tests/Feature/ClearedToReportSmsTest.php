@@ -251,17 +251,12 @@ class ClearedToReportSmsTest extends TestCase
         $this->assertNull($student->fresh()->cleared_for_year);                  // but it is not marked
         $this->assertSame(0, ParentSms::clearedWaiting($this->school));
 
-        // The first page opened marks it.
+        // The first page opened marks it and texts the parent at once.
         $this->actingAs($admin);
         app()->instance('currentSchool', $this->school);
         $this->get(route('sms.automatic'))->assertOk();
         $this->assertSame(2027, (int) $student->fresh()->cleared_for_year);
-        $this->assertSame(1, ParentSms::clearedWaiting($this->school));
-        $this->assertSame([], $this->texts());                                    // a receipt gets 10 minutes to say it
-
-        // A page ten minutes later texts the parent.
-        $this->travel(11)->minutes();
-        $this->get(route('sms.automatic'))->assertOk();
+        $this->assertSame(0, ParentSms::clearedWaiting($this->school));
         $texts = $this->texts();
         $this->assertCount(1, $texts);
         $this->assertSame('255754123401', $texts[0]['to']);

@@ -246,14 +246,9 @@ class FirstTermClearanceTest extends TestCase
         $student = $this->student('KASS/2025/0040', 'Asha', 'Mussa', $this->form2);
         $this->give($student, $this->classBill($this->form2, $this->y2027, 'School Fees Term 1', 900000), 900000);
 
-        // Paid with the receipt SMS off: cleared, nobody told yet.
+        // Paid with the receipt SMS off: cleared, and the parent is texted at once, after the page.
         $this->verify($this->websitePayment($student, 900000, 'NMB-1'));
         $this->assertSame(2027, (int) $student->fresh()->cleared_for_year);
-        $this->assertSame([], $this->texts());   // the look after that page leaves the receipt 10 minutes to say it
-
-        // Ten minutes on: one SMS to the parent.
-        $this->travel(11)->minutes();
-        $this->assertSame(1, ParentSms::tellClearedIfDue($this->school->fresh()));
         $texts = $this->texts();
         $this->assertCount(1, $texts);
         $this->assertSame('255754123456', $texts[0]['to']);
