@@ -8,6 +8,7 @@ use App\Models\SmsLog;
 use App\Models\Staff;
 use App\Models\Student;
 use App\Services\ParentSms;
+use App\Services\WeeklyFeesSummary;
 use App\Services\SmsService;
 use Illuminate\Http\Request;
 
@@ -74,7 +75,7 @@ class SmsController extends Controller
         $settings = ParentSms::settings($school);
         $previews = ParentSms::previews($school, $settings);
         $configured = $this->sms->isConfigured();
-        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff'])
+        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary'])
             ->where('created_at', '>=', now()->subDays(30))->where('status', 'sent')
             ->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category');
 
@@ -82,7 +83,11 @@ class SmsController extends Controller
         $roles = $this->staffRoles();
         $admissionStaff = ParentSms::admissionStaff((array) $settings['admitted_roles']);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff'));
+        // The weekly summary with this school's real figures, and who gets it.
+        $previews['weekly_summary'] = WeeklyFeesSummary::message(WeeklyFeesSummary::figures($school), $settings['language'], null);
+        $summaryStaff = WeeklyFeesSummary::recipients($school, (array) $settings['summary_roles']);
+
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff'));
     }
 
     public function saveAutomatic(Request $request)
@@ -98,6 +103,10 @@ class SmsController extends Controller
             'sender_id'     => ['nullable', 'string', 'max:11', 'regex:/^[A-Za-z0-9 ]+$/'],
             'admitted_roles'   => 'nullable|array',
             'admitted_roles.*' => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
+            'summary_roles'    => 'nullable|array',
+            'summary_roles.*'  => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
+            'summary_day'      => 'nullable|integer|between:1,7',
+            'summary_hour'     => 'nullable|integer|between:5,20',
         ], [
             'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
         ]);
@@ -115,6 +124,10 @@ class SmsController extends Controller
             'admitted'      => $request->boolean('admitted'),
             'admitted_staff' => $request->boolean('admitted_staff'),
             'admitted_roles' => array_values($data['admitted_roles'] ?? []),
+            'weekly_summary' => $request->boolean('weekly_summary'),
+            'summary_roles' => array_values($data['summary_roles'] ?? []),
+            'summary_day'   => (int) ($data['summary_day'] ?? $old['summary_day']),
+            'summary_hour'  => (int) ($data['summary_hour'] ?? $old['summary_hour']),
             'language'      => $data['language'],
             'reminder_days' => (int) $data['reminder_days'],
             'signature'     => ($data['signature'] ?? null) ?: null,
@@ -124,6 +137,27 @@ class SmsController extends Controller
         $school->save();
 
         return redirect()->route('sms.automatic')->with('success', 'Automatic SMS settings saved.');
+    }
+
+    /** "Send now": this week's fees summary to the staff in the roles saved (once per person per week). */
+    public function sendSummary(Request $request)
+    {
+        abort_unless($request->user()->hasAnyRole(['Admin', 'Principal']) || $request->user()->is_super_admin, 403,
+            'Only the head of school or an admin can send the summary, since each message is paid for.');
+        abort_unless(app()->bound('currentSchool'), 404, 'Open a school first.');
+        $school = app('currentSchool');
+
+        if (! $this->sms->isConfigured()) {
+            return redirect()->route('sms.automatic')->with('error', 'SMS is not set up on this server yet.');
+        }
+
+        $result = WeeklyFeesSummary::send($school);
+
+        return redirect()->route('sms.automatic')->with($result['sent'] > 0 ? 'success' : 'error', match (true) {
+            $result['people'] === 0 => 'Nobody in the roles saved has a phone on their staff record. Tick the roles, save, and add the phones first.',
+            $result['sent'] === 0   => 'This week\'s summary has already been sent to everyone in the roles saved.',
+            default                 => "Weekly summary sent to {$result['sent']} of {$result['people']} staff.",
+        });
     }
 
     /** Staff roles (every role but the parents'). */

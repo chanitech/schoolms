@@ -21,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('web', \App\Http\Middleware\InjectMenuBadges::class);
         // Anonymous daily visit signal for the CHANITECH admin analytics (inactive until configured in .env).
         $middleware->appendToGroup('web', \App\Http\Middleware\ReportVisitToChanitech::class);
+        // The weekly fees summary SMS goes out after the first page opened once it is due (no cron needed).
+        $middleware->appendToGroup('web', \App\Http\Middleware\SendDueSchoolSms::class);
         $middleware->appendToPriorityList(
             \Illuminate\Session\Middleware\StartSession::class,
             \App\Http\Middleware\ResolveTenant::class,
@@ -61,5 +63,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('sms:fee-reminders')->dailyAt('08:00')->withoutOverlapping();
         // Students whose first-term fees are paid: cleared to report, Form One admitted.
         $schedule->command('fees:clearance')->dailyAt('05:30')->withoutOverlapping();
+        // The weekly fees summary, if a cron runs the scheduler; otherwise SendDueSchoolSms sends it.
+        $schedule->command('sms:weekly-summary')->hourly()->withoutOverlapping();
     })
     ->create();
