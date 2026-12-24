@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Support\FeeBanks;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -384,20 +386,28 @@ class ParentSms
      */
     public function tellCleared(Student $student, int $year): int
     {
+        return $this->clearedOutcome($student, $year) === 'sent' ? 1 : 0;
+    }
+
+    /** @return string 'sent', 'skipped' (nothing to send, now counted as told) or 'failed' (tried again later) */
+    private function clearedOutcome(Student $student, int $year): string
+    {
         $school = School::find($student->school_id);
-        if (! $school || (int) $student->cleared_told_for_year === $year) return 0;
+        if (! $school || (int) $student->cleared_told_for_year === $year) return 'skipped';
         $s = self::settings($school);
-        if (! $s['cleared_parent']) return 0;
+        if (! $s['cleared_parent']) return 'skipped';
 
         return $this->asSchool($school, function () use ($s, $school, $student, $year) {
             $student->loadMissing('guardian', 'class');
             $guardian = $student->guardian;
             $key = "cleared:{$student->id}:{$year}";
-            // Nobody to text, already texted, or a Form One student whose admission SMS told the parent.
-            if (! $guardian?->phone || $this->alreadySent($key) || $this->alreadySent("admitted:{$student->id}")) {
+            // No valid number, already texted, a Form One student whose admission SMS told the parent,
+            // or a number the SMS service refused five times.
+            if (! $this->sms->normalizePhone($guardian?->phone) || $this->alreadySent($key) || $this->alreadySent("admitted:{$student->id}")
+                || SmsLog::where('dedupe_key', $key)->where('status', 'failed')->count() >= 5) {
                 $student->forceFill(['cleared_told_for_year' => $year])->saveQuietly();
 
-                return 0;
+                return 'skipped';
             }
 
             $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
@@ -407,29 +417,47 @@ class ParentSms
                 self::render($t['cleared_short'], $vars),
                 self::render($t['cleared_short'], ['student' => trim($student->first_name)] + $vars),
             ])), 'cleared_parent', self::shortName($guardian), $key)['sent'];
-            if ($sent) {
-                $student->forceFill(['cleared_told_for_year' => $year])->saveQuietly();
+            if (! $sent) {
+                return 'failed';
             }
+            $student->forceFill(['cleared_told_for_year' => $year])->saveQuietly();
 
-            return $sent;
+            return 'sent';
         });
     }
 
+    /** Students cleared to report this year whose parent has not been told yet. */
+    private static function clearedNotTold(School $school, int $year)
+    {
+        return Student::withoutGlobalScope('school')->where('school_id', $school->id)->where('status', 'active')
+            ->where('cleared_for_year', $year)
+            ->where(fn ($q) => $q->whereNull('cleared_told_for_year')->orWhere('cleared_told_for_year', '!=', $year));
+    }
+
+    /** How many parents are still to be told (SMS -> Automatic SMS). */
+    public static function clearedWaiting(School $school): int
+    {
+        $year = FirstTermClearance::year($school);
+
+        return $year ? self::clearedNotTold($school, $year)->count() : 0;
+    }
+
     /**
-     * After a page of the school (SendDueSchoolSms) and every hour, at most
-     * every 10 minutes: tell the parents of students cleared to report in the
-     * last 14 days who have not been told yet. The receipt SMS tells most of
-     * them in the same SMS, so a student is only looked at 10 minutes after
-     * being cleared.
-     * Students cleared before this was added were marked told by its
-     * migration, so switching it on never texts old news.
+     * After a page of the school (SendDueSchoolSms) and every hour: tell the
+     * parents of students cleared to report this year who have not been told
+     * yet, those cleared before the SMS was switched on included. The
+     * receipt SMS tells most of them in the same SMS, so a student is only
+     * looked at 10 minutes after being cleared. About 20 seconds of sending
+     * per look: every minute while parents are waiting, else every 10
+     * minutes. Three refusals in a row (no credit?) wait an hour.
      *
      * @return int|null SMS sent, null when it was not time to look
      */
     public static function tellClearedIfDue(School $school, ?Carbon $now = null): ?int
     {
         $now ??= now();
-        if (! self::settings($school)['cleared_parent'] || ! \Illuminate\Support\Facades\Cache::add("cleared-parent-sweep:{$school->id}", 1, 600)) {
+        $flag = "cleared-parent-sweep:{$school->id}";
+        if (! self::settings($school)['cleared_parent'] || ! app(SmsService::class)->isConfigured() || ! Cache::add($flag, 1, 600)) {
             return null;
         }
         $year = FirstTermClearance::year($school);
@@ -437,16 +465,58 @@ class ParentSms
 
         $started = microtime(true);
         $sent = 0;
-        $students = Student::withoutGlobalScope('school')->where('school_id', $school->id)->where('status', 'active')
-            ->where('cleared_for_year', $year)->whereBetween('cleared_at', [$now->copy()->subDays(14), $now->copy()->subMinutes(10)])
-            ->where(fn ($q) => $q->whereNull('cleared_told_for_year')->orWhere('cleared_told_for_year', '!=', $year))
-            ->orderBy('cleared_at')->limit(100)->get();
+        $looked = 0;
+        $refusedInARow = 0;
+        $sms = app(self::class);
+        $students = self::clearedNotTold($school, $year)->where('cleared_at', '<=', $now->copy()->subMinutes(10))
+            ->orderBy('cleared_at')->orderBy('id')->limit(100)->get();
         foreach ($students as $student) {
             if (microtime(true) - $started > 20) break;   // the rest at the next look
-            $sent += app(self::class)->tellCleared($student, $year);
+            $looked++;
+            $outcome = $sms->clearedOutcome($student, $year);
+            if ($outcome === 'failed') {
+                if (++$refusedInARow >= 3) {
+                    Cache::put($flag, 1, 3600);
+                    Log::warning('Cleared to report parent SMS: the SMS service refused three in a row; trying again in an hour', ['school' => $school->id]);
+
+                    return $sent;
+                }
+                continue;
+            }
+            $refusedInARow = 0;
+            $sent += $outcome === 'sent' ? 1 : 0;
+        }
+        if ($looked < $students->count() || $students->count() === 100) {
+            Cache::put($flag, 1, 60);   // more parents waiting: look again in a minute
         }
 
         return $sent;
+    }
+
+    /**
+     * The update that added the parents' SMS marked every student already
+     * cleared as told. Students whose parent got no SMS saying so are marked
+     * not told again, so their parents are texted too (the school asked for
+     * it). Told means a "cleared" SMS, an admission SMS, or a payment receipt
+     * that said the student may report.
+     *
+     * @return int students marked not told
+     */
+    public static function untellStudentsNotTexted(): int
+    {
+        $told = DB::table('sms_logs')->where('status', 'sent')
+            ->where(fn ($q) => $q->where('dedupe_key', 'like', 'cleared:%')->orWhere('dedupe_key', 'like', 'admitted:%'))
+            ->pluck('dedupe_key')->map(fn ($key) => (int) explode(':', $key)[1]);
+        $payments = DB::table('sms_logs')->where('status', 'sent')->where('dedupe_key', 'like', 'receipt:%')
+            ->where(fn ($q) => $q->where('message', 'like', '%ripoti%')->orWhere('message', 'like', '%report%'))
+            ->pluck('dedupe_key')->map(fn ($key) => (int) Str::after($key, 'receipt:'))->filter()->unique();
+        foreach ($payments->chunk(500) as $chunk) {
+            $told = $told->merge(DB::table('payments')->whereIn('id', $chunk->values())->pluck('student_id'));
+        }
+
+        return DB::table('students')->whereNotNull('cleared_told_for_year')
+            ->whereNotIn('id', $told->filter()->unique()->values())
+            ->update(['cleared_told_for_year' => null]);
     }
 
     /**
