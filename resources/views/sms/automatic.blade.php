@@ -43,6 +43,7 @@
                         'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website, the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it.'],
                         'admitted'     => ['fas fa-user-check', 'Form One student admitted → parent', 'When the school admits a Form One registration (Students Management → Form One registrations → Admit), the parent gets the class and the admission number.'],
                         'admitted_staff' => ['fas fa-user-graduate', 'Form One student admitted → staff', 'The staff in the roles ticked below (for example the second master or the registrar) get one SMS per admission, with how many of the year\'s Form One are admitted so far. The person who admitted the student is not texted.'],
+                        'weekly_summary' => ['fas fa-chart-pie', 'Weekly fees summary → treasurer and accountants', 'Every Monday at 07:30 the staff in the roles ticked below get one SMS with the year\'s fees for all students (Form One registrations included): billed, paid, balance, the debt left from earlier years and the website payments waiting for verification. An accountant with a fees bank (Staff → Fees bank) sees their own bank\'s waiting payments. The preview uses today\'s figures.'],
                     ];
                 @endphp
                 <div class="card card-outline card-primary">
@@ -87,6 +88,29 @@
                                                         Nobody in these roles has a phone on their staff record, so nobody is told yet.
                                                     @else
                                                         Told now: {{ $admissionStaff->pluck('name')->implode(', ') }}.
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+                                        @if($key === 'weekly_summary')
+                                            <div class="mt-2 small">
+                                                <div class="font-weight-bold mb-1">Roles to tell</div>
+                                                @forelse($roles as $role)
+                                                    <div class="custom-control custom-checkbox custom-control-inline">
+                                                        <input type="checkbox" class="custom-control-input" id="sumrole-{{ $loop->index }}" name="summary_roles[]" value="{{ $role }}"
+                                                               {{ in_array($role, (array) $settings['summary_roles'], true) ? 'checked' : '' }} {{ $canEdit ? '' : 'disabled' }}>
+                                                        <label class="custom-control-label" for="sumrole-{{ $loop->index }}">{{ $role }}</label>
+                                                    </div>
+                                                @empty
+                                                    <span class="text-muted">No staff roles yet.</span>
+                                                @endforelse
+                                                <div class="text-muted mt-1">
+                                                    @if((array) $settings['summary_roles'] === [])
+                                                        No role ticked: nobody is told.
+                                                    @elseif($summaryStaff->isEmpty())
+                                                        Nobody in these roles has a phone on their staff record, so nobody is told yet.
+                                                    @else
+                                                        Told every Monday ({{ $summaryStaff->count() }} SMS a week): {{ $summaryStaff->pluck('name')->implode(', ') }}.
                                                     @endif
                                                 </div>
                                             </div>

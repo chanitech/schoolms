@@ -61,5 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('sms:fee-reminders')->dailyAt('08:00')->withoutOverlapping();
         // Students whose first-term fees are paid: cleared to report, Form One admitted.
         $schedule->command('fees:clearance')->dailyAt('05:30')->withoutOverlapping();
+        // Monday morning: this week's fees summary to the treasurer and the accountants.
+        $schedule->command('sms:weekly-summary')->weeklyOn(1, '07:30')->withoutOverlapping();
     })
     ->create();

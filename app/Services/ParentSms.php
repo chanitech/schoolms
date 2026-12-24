@@ -41,6 +41,8 @@ class ParentSms
         'admitted'      => false,  // a Form One registration admitted: the parent
         'admitted_staff' => false, // ...and the staff in admitted_roles
         'admitted_roles' => [],
+        'weekly_summary' => false, // Monday: the year's fees summary to the staff in summary_roles (WeeklyFeesSummary)
+        'summary_roles' => ['treasurer', 'accountant'],
         'language'      => 'sw',
         'reminder_days' => 3,
         'signature'     => null,

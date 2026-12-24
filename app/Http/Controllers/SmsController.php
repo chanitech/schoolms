@@ -8,6 +8,7 @@ use App\Models\SmsLog;
 use App\Models\Staff;
 use App\Models\Student;
 use App\Services\ParentSms;
+use App\Services\WeeklyFeesSummary;
 use App\Services\SmsService;
 use Illuminate\Http\Request;
 
@@ -74,7 +75,7 @@ class SmsController extends Controller
         $settings = ParentSms::settings($school);
         $previews = ParentSms::previews($school, $settings);
         $configured = $this->sms->isConfigured();
-        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff'])
+        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary'])
             ->where('created_at', '>=', now()->subDays(30))->where('status', 'sent')
             ->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category');
 
@@ -82,7 +83,11 @@ class SmsController extends Controller
         $roles = $this->staffRoles();
         $admissionStaff = ParentSms::admissionStaff((array) $settings['admitted_roles']);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff'));
+        // The weekly summary with this school's real figures, and who gets it.
+        $previews['weekly_summary'] = WeeklyFeesSummary::message(WeeklyFeesSummary::figures($school), $settings['language'], null);
+        $summaryStaff = WeeklyFeesSummary::recipients($school, (array) $settings['summary_roles']);
+
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff'));
     }
 
     public function saveAutomatic(Request $request)
@@ -98,6 +103,8 @@ class SmsController extends Controller
             'sender_id'     => ['nullable', 'string', 'max:11', 'regex:/^[A-Za-z0-9 ]+$/'],
             'admitted_roles'   => 'nullable|array',
             'admitted_roles.*' => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
+            'summary_roles'    => 'nullable|array',
+            'summary_roles.*'  => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
         ], [
             'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
         ]);
@@ -115,6 +122,8 @@ class SmsController extends Controller
             'admitted'      => $request->boolean('admitted'),
             'admitted_staff' => $request->boolean('admitted_staff'),
             'admitted_roles' => array_values($data['admitted_roles'] ?? []),
+            'weekly_summary' => $request->boolean('weekly_summary'),
+            'summary_roles' => array_values($data['summary_roles'] ?? []),
             'language'      => $data['language'],
             'reminder_days' => (int) $data['reminder_days'],
             'signature'     => ($data['signature'] ?? null) ?: null,
