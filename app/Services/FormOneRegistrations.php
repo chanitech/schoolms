@@ -7,6 +7,8 @@ use App\Models\Bill;
 use App\Models\Enrollment;
 use App\Models\Guardian;
 use App\Models\Payment;
+use App\Models\PocketMoneyRequest;
+use App\Models\PocketTransaction;
 use App\Models\School;
 use App\Models\SchoolClass;
 use App\Models\Student;
@@ -53,6 +55,63 @@ class FormOneRegistrations
             ->where('school_id', $school->id)
             ->where('form_one_reference', $reference)
             ->first();
+    }
+
+    /**
+     * A registration the school deleted (Form One registrations -> Delete).
+     * The student row stays, soft-deleted, so the website is told "deleted"
+     * and removes its own copy instead of sending the form again.
+     */
+    public static function deleted(School $school, ?string $reference): ?Student
+    {
+        if (! $reference) {
+            return null;
+        }
+
+        return Student::withoutGlobalScopes(['school', 'admitted'])->onlyTrashed()
+            ->where('school_id', $school->id)
+            ->where('form_one_reference', $reference)
+            ->first();
+    }
+
+    /**
+     * Delete a registration made by mistake or for a test, with its bills,
+     * its payments (verified ones too) and its pocket money notices and
+     * deposits. An admission number it was given is freed for the next student.
+     *
+     * @return array{payments: int, paid: float, bills: int}
+     */
+    public static function delete(Student $student, string $by): array
+    {
+        return DB::transaction(function () use ($student, $by) {
+            $payments = Payment::withoutGlobalScope('school')->where('student_id', $student->id);
+            $result = [
+                'payments' => (clone $payments)->count(),
+                'paid' => (float) (clone $payments)->where(fn ($q) => $q->where('applied', true)->orWhereNull('source'))->sum('amount'),
+                'bills' => StudentBill::withoutGlobalScope('school')->where('student_id', $student->id)->count(),
+            ];
+
+            $payments->delete();
+            StudentBill::withoutGlobalScope('school')->where('student_id', $student->id)->delete();
+            PocketMoneyRequest::withoutGlobalScope('school')->where('school_id', $student->school_id)
+                ->where(fn ($q) => $q->where('student_id', $student->id)->orWhere('form_one_reference', $student->form_one_reference))
+                ->delete();
+            PocketTransaction::withoutGlobalScope('school')->where('student_id', $student->id)->delete();
+            Enrollment::where('student_id', $student->id)->delete();
+
+            $student->forceFill([
+                'registration' => array_merge((array) $student->registration, array_filter([
+                    'deleted_by' => $by,
+                    'deleted_at' => now()->toDateTimeString(),
+                    'deleted_admission_no' => $student->admission_no,
+                ])),
+                'admission_no' => null,
+                'class_id' => null,
+            ])->save();
+            $student->delete();
+
+            return $result;
+        });
     }
 
     /** The intake year's academic session: named "2027", else the newest with 2027 in its name. */

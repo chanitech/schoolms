@@ -125,6 +125,11 @@ class FormOneController extends Controller
             unset($data['pocket_amount']);
         }
 
+        // Deleted by the school: never made again from the website's copy.
+        if (FormOneRegistrations::deleted($school, $data['reference'])) {
+            return $this->missing($school, $data['reference']);
+        }
+
         // A bill without the school's fees would be wrong (and a moved
         // payment would turn into credit), so the year's Form One fees come first.
         if (FormOneRegistrations::fees($school, (int) $data['intake_year'])->isEmpty()) {
@@ -175,6 +180,42 @@ class FormOneController extends Controller
 
         return $student
             ? response()->json(FormOneRegistrations::summary($student))
+            : $this->missing(School::resolveBySlug($schoolSlug), $reference);
+    }
+
+    /**
+     * The school website deletes a bill made by mistake or for a test: the
+     * registration goes with its bills and payments (FormOneRegistrations::delete).
+     * Deleting one already deleted answers the same.
+     */
+    public function destroy(Request $request, string $schoolSlug, string $reference): JsonResponse
+    {
+        $school = School::resolveBySlug($schoolSlug);
+        $by = $request->validate(['by' => 'nullable|string|max:120'])['by'] ?? null;
+
+        $student = FormOneRegistrations::find($school, $reference);
+        if (! $student) {
+            return FormOneRegistrations::deleted($school, $reference)
+                ? response()->json(['deleted' => true, 'payments' => 0, 'paid' => 0, 'bills' => 0])
+                : $this->missing($school, $reference);
+        }
+
+        $result = FormOneRegistrations::delete($student, trim('School website '.($by ? "({$by})" : '')));
+        Log::info('Website Form One registration deleted', ['school' => $schoolSlug, 'reference' => $reference, 'student_id' => $student->id, 'by' => $by] + $result);
+
+        return response()->json(['deleted' => true] + $result);
+    }
+
+    /** 410 "deleted" for a registration the school deleted, else 404 "not_found". */
+    private function missing(School $school, string $reference): JsonResponse
+    {
+        $deleted = FormOneRegistrations::deleted($school, $reference);
+
+        return $deleted
+            ? response()->json([
+                'code' => 'deleted',
+                'message' => 'The school deleted this Form One registration'.(! empty($deleted->registration['deleted_at']) ? ' on '.$deleted->registration['deleted_at'] : '').'.',
+            ], 410)
             : response()->json(['code' => 'not_found', 'message' => 'No Form One registration with this reference.'], 404);
     }
 
@@ -196,7 +237,7 @@ class FormOneController extends Controller
 
         $student = FormOneRegistrations::find($school, $reference);
         if (! $student) {
-            return response()->json(['code' => 'not_found', 'message' => 'No Form One registration with this reference.'], 404);
+            return $this->missing($school, $reference);
         }
         if (FormOneRegistrations::duplicateReference($student, $data['reference'])) {
             return response()->json([
@@ -224,7 +265,7 @@ class FormOneController extends Controller
 
         $student = FormOneRegistrations::find($school, $reference);
         if (! $student) {
-            return response()->json(['code' => 'not_found', 'message' => 'No Form One registration with this reference.'], 404);
+            return $this->missing($school, $reference);
         }
 
         $year = (int) ($student->registration['intake_year'] ?? 0);

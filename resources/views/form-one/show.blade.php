@@ -182,6 +182,34 @@
             @if(! empty($reg['bill_url']))
                 <p class="small text-muted"><i class="fas fa-link"></i> The parent's bill on the school website: <a href="{{ $reg['bill_url'] }}" target="_blank" rel="noopener">open</a> (private link: do not share it).</p>
             @endif
+
+            @can('delete students')
+                <div class="card card-outline card-danger mt-4">
+                    <div class="card-header"><h3 class="card-title"><i class="fas fa-trash"></i> Delete this registration</h3></div>
+                    <div class="card-body">
+                        <p class="mb-2">
+                            Only for a registration made by mistake or for a test.
+                            @if($payments->isNotEmpty())
+                                It deletes the student's bills and <strong>all {{ $payments->count() }} {{ $payments->count() === 1 ? 'payment' : 'payments' }} (TZS {{ number_format((float) $payments->sum('amount')) }}), verified ones too</strong>.
+                            @else
+                                It deletes the student's bills.
+                            @endif
+                            @if(! $student->isRegistration() && $student->admission_no)
+                                Admission number {{ $student->admission_no }} is freed for the next student.
+                            @endif
+                            The school website removes its copy of the bill the next time it is opened. This cannot be undone.
+                        </p>
+                        <form method="POST" action="{{ route('form-one.registrations.destroy', $student->id) }}" class="form-inline" onsubmit="return confirm('Delete registration {{ $student->form_one_reference }} and everything paid on it?')">
+                            @csrf
+                            @method('DELETE')
+                            <label class="mr-2" for="confirm_reference">Type <strong class="mx-1">{{ $student->form_one_reference }}</strong> to confirm:</label>
+                            <input type="text" name="confirm_reference" id="confirm_reference" class="form-control mr-2 @error('confirm_reference') is-invalid @enderror" autocomplete="off" required>
+                            <button class="btn btn-danger"><i class="fas fa-trash"></i> Delete</button>
+                            @error('confirm_reference')<div class="invalid-feedback d-block w-100">{{ $message }}</div>@enderror
+                        </form>
+                    </div>
+                </div>
+            @endcan
         </div>
     </div>
 @stop

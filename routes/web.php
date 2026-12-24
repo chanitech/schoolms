@@ -282,6 +282,7 @@ Route::middleware(['auth', 'verified', 'staff.only'])->group(function () {
         Route::put('/{id}', 'update')->whereNumber('id')->name('update');
         Route::get('/{id}/admit', 'admitForm')->whereNumber('id')->name('admit');
         Route::post('/{id}/admit', 'admit')->whereNumber('id')->name('admit.store');
+        Route::delete('/{id}', 'destroy')->whereNumber('id')->name('destroy');
     });
 
     // Cleared to report: first-term fees of the year paid (App\Services\FirstTermClearance)

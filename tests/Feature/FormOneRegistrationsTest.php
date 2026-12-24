@@ -444,6 +444,73 @@ class FormOneRegistrationsTest extends TestCase
         $this->assertSame(0, $result['sent']);
     }
 
+    public function test_the_school_deletes_a_test_registration_with_its_bills_and_payments_and_the_website_is_told(): void
+    {
+        $this->send($this->form(['bus' => null, 'shop' => null, 'pocket_amount' => null]))->assertCreated();
+        $api = '/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD';
+        foreach (['NMB-1' => 120000, 'NMB-2' => 35000, 'NMB-3' => 200] as $ref => $amount) {
+            $this->postJson($api.'/payments', [
+                'amount' => $amount, 'method' => 'NMB Bank', 'bank' => 'nmb', 'reference' => $ref, 'payment_date' => now()->toDateString(),
+            ], ['X-API-Key' => $this->apiKey])->assertCreated();
+        }
+        $accountant = $this->staff('accountant', ['view payments', 'verify payments', 'flag payments'], ['fee_bank' => 'nmb']);
+        $this->actingAs($accountant)->post(route('finance.payments.verify', Payment::withoutGlobalScope('school')->where('reference', 'NMB-1')->sole()))->assertRedirect();
+        $student = $this->registration();
+        $this->assertSame(3, Payment::withoutGlobalScope('school')->where('student_id', $student->id)->count());
+
+        // Without "delete students" there is no button and no delete.
+        $office = $this->staff('registrar', ['view students', 'edit students']);
+        $this->actingAs($office)->get(route('form-one.registrations.show', $student->id))->assertOk()->assertDontSee('Delete this registration');
+        $this->actingAs($office)->delete(route('form-one.registrations.destroy', $student->id), ['confirm_reference' => 'F1-2027-AB12CD'])->assertForbidden();
+
+        $admin = $this->staff('school admin', ['view students', 'delete students']);
+        $this->actingAs($admin)->get(route('form-one.registrations.show', $student->id))->assertOk()
+            ->assertSee('Delete this registration')->assertSee('all 3 payments (TZS 155,200), verified ones too');
+
+        // The reference must be typed.
+        $this->actingAs($admin)->from(route('form-one.registrations.show', $student->id))
+            ->delete(route('form-one.registrations.destroy', $student->id), ['confirm_reference' => 'F1-2027'])
+            ->assertSessionHasErrors('confirm_reference');
+        $this->assertNotNull($this->registration());
+
+        $this->actingAs($admin)->delete(route('form-one.registrations.destroy', $student->id), ['confirm_reference' => 'F1-2027-AB12CD'])
+            ->assertRedirect(route('form-one.registrations.index', ['year' => 2027]))
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'deleted with its 3 payments'));
+
+        $this->assertNull($this->registration());
+        $this->assertSame(0, Payment::withoutGlobalScope('school')->where('student_id', $student->id)->count());
+        $this->assertSame(0, StudentBill::withoutGlobalScope('school')->where('student_id', $student->id)->count());
+        $this->actingAs($accountant)->get(route('finance.payments.review'))->assertOk()->assertDontSee('NMB-2')->assertDontSee('NMB-3');
+        $this->actingAs($admin)->get(route('form-one.registrations.index', ['year' => 2027, 'status' => 'all']))->assertOk()->assertDontSee('F1-2027-AB12CD');
+
+        // The website is told it was deleted, and cannot make it again.
+        $this->getJson($api, ['X-API-Key' => $this->apiKey])->assertStatus(410)->assertJsonPath('code', 'deleted');
+        $this->postJson($api.'/payments', [
+            'amount' => 1000, 'method' => 'NMB Bank', 'reference' => 'NMB-9', 'payment_date' => now()->toDateString(),
+        ], ['X-API-Key' => $this->apiKey])->assertStatus(410)->assertJsonPath('code', 'deleted');
+        $this->postJson($api.'/plan', ['fee_plan' => 'annual'], ['X-API-Key' => $this->apiKey])->assertStatus(410);
+        $this->send($this->form())->assertStatus(410)->assertJsonPath('code', 'deleted');
+        $this->assertNull($this->registration());
+        $this->deleteJson($api, [], ['X-API-Key' => $this->apiKey])->assertOk()->assertJsonPath('deleted', true);
+    }
+
+    public function test_the_website_deletes_a_bill_through_the_api_and_an_admission_number_is_freed(): void
+    {
+        $this->send($this->form())->assertCreated();
+        $student = $this->registration();
+        $student->forceFill(['status' => 'active', 'admission_no' => 'KASS/2027/0001', 'class_id' => $this->form1->id])->save();
+
+        $this->deleteJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD', ['by' => 'Head teacher'], ['X-API-Key' => $this->apiKey])
+            ->assertOk()->assertJsonPath('deleted', true)->assertJsonPath('payments', 0);
+
+        $deleted = FormOneRegistrations::deleted($this->school, 'F1-2027-AB12CD');
+        $this->assertNull($deleted->admission_no);
+        $this->assertSame('KASS/2027/0001', $deleted->registration['deleted_admission_no']);
+        $this->assertSame('School website (Head teacher)', $deleted->registration['deleted_by']);
+        $this->assertSame(0, StudentBill::withoutGlobalScope('school')->where('student_id', $student->id)->count());
+        $this->deleteJson('/api/public/form-one/kitungwa/registrations/NOPE', [], ['X-API-Key' => $this->apiKey])->assertNotFound();
+    }
+
     public function test_the_fee_list_for_the_joining_form(): void
     {
         $this->getJson('/api/public/form-one/kitungwa/fees?year=2027', ['X-API-Key' => $this->apiKey])->assertOk()
