@@ -317,6 +317,25 @@ class FirstTermClearance
     }
 
     /**
+     * checkSchool() at most once an hour, after a page of the school
+     * (SendDueSchoolSms). The nightly fees:clearance needs a cron, which the
+     * school's server does not run: without this, students cleared before
+     * the check existed, or by a change the bill hooks miss, show as cleared
+     * on the clearance page (worked out from the bills) but stay unmarked,
+     * so the "cleared to report" SMS never see them.
+     *
+     * @return array|null the counts, null when it was not time
+     */
+    public static function checkSchoolIfDue(School $school): ?array
+    {
+        if (! self::$enabled || ! Cache::add("first-term-check:{$school->id}", 1, 3600)) {
+            return null;
+        }
+
+        return self::checkSchool($school);
+    }
+
+    /**
      * The school's students by class with where each stands, for the
      * clearance page. Bills are read in one go.
      *
