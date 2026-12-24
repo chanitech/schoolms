@@ -94,8 +94,9 @@ class SmsController extends Controller
             'since' => ClearedToReportSms::sendAt($school)->subWeek(), 'cleared' => 341, 'total' => 610], $settings['language']);
         $clearedStaff = ParentSms::admissionStaff((array) $settings['cleared_roles']);
         $clearedWaiting = ParentSms::clearedWaiting($school);
+        $clearedReport = ParentSms::clearedReport($school);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting'));
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
     }
 
     public function saveAutomatic(Request $request)
