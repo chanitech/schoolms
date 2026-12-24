@@ -13,7 +13,6 @@ use App\Services\FirstTermClearance;
 use App\Services\WeeklyFeesSummary;
 use App\Services\SmsService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class SmsController extends Controller
 {
@@ -94,8 +93,9 @@ class SmsController extends Controller
         $previews['cleared_staff'] = ClearedToReportSms::message(['new' => 87, 'year' => FirstTermClearance::year($school) ?? now()->year,
             'since' => ClearedToReportSms::sendAt($school)->subWeek(), 'cleared' => 341, 'total' => 610], $settings['language']);
         $clearedStaff = ParentSms::admissionStaff((array) $settings['cleared_roles']);
+        $clearedWaiting = ParentSms::clearedWaiting($school);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff', 'clearedStaff'));
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting'));
     }
 
     public function saveAutomatic(Request $request)
@@ -153,12 +153,6 @@ class SmsController extends Controller
         ];
         $school->save();
 
-        if (! $old['cleared_parent'] && $school->sms_settings['cleared_parent']) {
-            // Switched on: students already cleared are old news, so only those cleared from now on are texted.
-            Student::withoutGlobalScopes()->where('school_id', $school->id)->whereNotNull('cleared_for_year')
-                ->where(fn ($q) => $q->whereNull('cleared_told_for_year')->orWhereColumn('cleared_told_for_year', '!=', 'cleared_for_year'))
-                ->update(['cleared_told_for_year' => DB::raw('cleared_for_year')]);
-        }
 
         return redirect()->route('sms.automatic')->with('success', 'Automatic SMS settings saved.');
     }

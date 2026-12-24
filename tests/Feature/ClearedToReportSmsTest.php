@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AcademicSession;
 use App\Models\Bill;
 use App\Models\Guardian;
+use App\Models\Payment;
 use App\Models\School;
 use App\Models\SchoolClass;
 use App\Models\SmsLog;
@@ -200,7 +201,7 @@ class ClearedToReportSmsTest extends TestCase
         $this->get(route('sms.automatic'))->assertSee('Told: Rehema Registrar.');
     }
 
-    public function test_switching_on_the_parents_sms_leaves_out_students_already_cleared(): void
+    public function test_parents_of_students_cleared_before_it_was_switched_on_are_texted_too(): void
     {
         $admin = User::factory()->create(['school_id' => $this->school->id]);
         $admin->assignRole(Role::findOrCreate('Admin', 'web'));
@@ -210,19 +211,62 @@ class ClearedToReportSmsTest extends TestCase
 
         $this->get(route('sms.automatic'))->assertOk()
             ->assertSee('Student cleared to report → parent (once a year)', false)
-            ->assertSee('Mpendwa mzazi, ada ya muhula wa kwanza 2027 ya Juma Hassan imekamilika. Anakaribishwa kuripoti Form II A. Asante sana.');
+            ->assertSee('Mpendwa mzazi, ada ya muhula wa kwanza 2027 ya Juma Hassan imekamilika. Anakaribishwa kuripoti Form II A. Asante sana.')
+            ->assertSee('No parent is waiting for this SMS.');
 
-        $old = $this->student('KASS/2025/0077', 'Asha');
-        $this->pays('KASS/2025/0077');
-        $this->assertSame(2027, (int) $old->fresh()->cleared_for_year);
-        $this->assertNull($old->fresh()->cleared_told_for_year);
+        // Cleared a week before the SMS is switched on.
+        $this->pays('0001');
+        $this->travel(7)->days();
+        app()->instance('currentSchool', $this->school->fresh());
+        $this->get(route('sms.automatic'))->assertSee('Switching this on texts 1 parent of students already cleared (about 1 SMS)');
 
         $this->post(route('sms.automatic.save'), ['cleared_parent' => '1', 'language' => 'sw', 'reminder_days' => 3])->assertRedirect(route('sms.automatic'));
         $this->assertTrue(ParentSms::settings($this->school->fresh())['cleared_parent']);
-        $this->assertSame(2027, (int) $old->fresh()->cleared_told_for_year);   // old news: not texted
 
+        // The look after that page has texted the parent.
+        $texts = $this->texts();
+        $this->assertCount(1, $texts);
+        $this->assertSame('255754123401', $texts[0]['to']);
+        $this->assertSame('Mpendwa mzazi, ada ya muhula wa kwanza 2027 ya Asha Mushi imekamilika. Anakaribishwa kuripoti Form 2 A. Asante sana. Kitungwa Adventist Secondary School', $texts[0]['message']);
+        app()->instance('currentSchool', $this->school->fresh());
+        $this->get(route('sms.automatic'))->assertSee('No parent is waiting for this SMS.');
+
+        // Once only.
         $this->travel(11)->minutes();
         $this->assertSame(0, ParentSms::tellClearedIfDue($this->school->fresh()));
-        $this->assertSame([], $this->texts());
+        $this->assertCount(1, $this->texts());
+    }
+
+    public function test_the_update_marks_not_told_the_students_whose_parent_got_no_sms_saying_so(): void
+    {
+        foreach (['0001', '0002', '0003', '0004'] as $adm) {
+            $this->pays($adm);
+        }
+        $students = Student::withoutGlobalScope('school')->orderBy('admission_no')->get()->keyBy('admission_no');
+        Student::withoutGlobalScope('school')->update(['cleared_told_for_year' => 2027]);   // what the update that added the SMS did
+        $sms = fn (string $key, string $message) => SmsLog::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'batch_id' => 'b', 'category' => explode(':', $key)[0], 'dedupe_key' => $key,
+            'recipient_phone' => '255754123400', 'message' => $message, 'status' => 'sent',
+        ]);
+        $payment = fn (Student $student) => Payment::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'student_id' => $student->id, 'class_id' => $student->class_id, 'amount' => 900000,
+            'payment_method' => 'NMB Bank', 'bank' => 'nmb', 'reference' => 'NMB-'.$student->id, 'payment_date' => now(), 'status' => 'verified',
+            'source' => 'website', 'applied' => true,
+        ]);
+
+        // 0001: the receipt said the student may report. 0002: a plain receipt. 0003: the admission SMS. 0004: nothing.
+        $sms('receipt:'.$payment($students['0001'])->id, 'Tumepokea TZS 900,000 kwa Asha Mushi. Ada ya muhula wa kwanza 2027 imekamilika; anaruhusiwa kuripoti Form 2 A. Risiti #00001.');
+        $sms('receipt:'.$payment($students['0002'])->id, 'Tumepokea TZS 900,000 ya ada kwa Juma Mushi. Salio: TZS 0. Risiti #00002.');
+        $sms('admitted:'.$students['0003']->id, 'Mzazi, Neema Mushi amepokelewa rasmi Form 1.');
+
+        $this->assertSame(2, ParentSms::untellStudentsNotTexted());
+        $told = Student::withoutGlobalScope('school')->orderBy('admission_no')->pluck('cleared_told_for_year', 'admission_no')->map(fn ($y) => $y ? (int) $y : null)->all();
+        $this->assertSame(['0001' => 2027, '0002' => null, '0003' => 2027, '0004' => null], $told);
+
+        // Both are texted, a few at a time.
+        $this->settings(['cleared_parent' => true, 'language' => 'sw', 'signature' => 'Kitungwa Sec']);
+        $this->travel(11)->minutes();
+        $this->assertSame(2, ParentSms::tellClearedIfDue($this->school));
+        $this->assertSame(['255754123402', '255754123404'], collect($this->texts())->pluck('to')->all());
     }
 }
