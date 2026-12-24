@@ -28,7 +28,7 @@ class SendWeeklyFeesSummary extends Command
                 $r = WeeklyFeesSummary::sendIfDue($school);
                 $this->info($r === null
                     ? "{$school->name}: not due (or already sent this week)"
-                    : "{$school->name}: {$r['sent']} sent to {$r['people']} staff");
+                    : "{$school->name}: {$r['sent']} sent to {$r['people']} staff, {$r['unchanged']} left out (nothing changed)");
             } finally {
                 app()->forgetInstance('currentSchool');
             }

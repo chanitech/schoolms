@@ -257,10 +257,24 @@ class WeeklyFeesSummaryTest extends TestCase
         $this->get(route('dashboard'));
         $this->assertCount(2, Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send')));
 
-        // The next Monday it goes again.
+        // The next Monday nothing has changed: nobody is texted.
         Carbon::setTestNow('2027-01-04 09:00:00');
-        $this->assertSame(['sent' => 2, 'people' => 2], WeeklyFeesSummary::sendIfDue($school));
-        $this->assertCount(4, Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send')));
+        $this->assertSame(['sent' => 0, 'people' => 2, 'unchanged' => 2], WeeklyFeesSummary::sendIfDue($school));
+        $this->assertCount(2, Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send')));
+
+        // A payment comes in during the week: the next Monday both are told, with the new figures.
+        $this->websitePayment(Student::withoutGlobalScope('school')->where('admission_no', '0001')->sole(), 'nmb', 250000);
+        Carbon::setTestNow('2027-01-11 09:00:00');
+        $this->assertSame(['sent' => 2, 'people' => 2, 'unchanged' => 0], WeeklyFeesSummary::sendIfDue($school));
+        $texts = $this->texts();
+        $this->assertStringContainsString('Ada 2027 hadi 11/01', $texts['255713000001']);
+        $this->assertStringContainsString('3 (650,000)', $texts['255713000001']);
+        $this->assertStringContainsString('NMB: 2 (550,000)', $texts['255713000002']);
+
+        // Only the person whose figures changed: a CRDB payment changes the treasurer's total, not the NMB accountant's.
+        $this->websitePayment(Student::withoutGlobalScope('school')->where('admission_no', '0001')->sole(), 'crdb', 10000);
+        Carbon::setTestNow('2027-01-18 09:00:00');
+        $this->assertSame(['sent' => 1, 'people' => 2, 'unchanged' => 1], WeeklyFeesSummary::sendIfDue($school));
     }
 
     public function test_a_later_day_waits_for_that_day_and_nothing_goes_while_switched_off(): void
