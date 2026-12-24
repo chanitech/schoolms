@@ -263,6 +263,52 @@ class ClearedToReportSmsTest extends TestCase
         $this->assertSame('Mpendwa mzazi, ada ya muhula wa kwanza 2027 ya Asha Mushi imekamilika. Anakaribishwa kuripoti Form 2 A. Asante sana. Kitungwa Sec', $texts[0]['message']);
     }
 
+    public function test_over_ssh_the_command_says_where_things_stand_and_texts_every_parent_waiting(): void
+    {
+        $this->settings(['cleared_parent' => true, 'language' => 'sw', 'signature' => 'Kitungwa Sec']);
+        foreach (['0001', '0002'] as $adm) {
+            $this->pays($adm);   // marked cleared, with no page after it to text the parents
+        }
+        $this->assertSame(2, ParentSms::clearedWaiting($this->school));
+
+        $this->artisan('sms:cleared-parents', ['--check' => true])->assertSuccessful()
+            ->expectsOutputToContain("Parents' SMS switched on: yes")
+            ->expectsOutputToContain('SMS set up on this server: yes')
+            ->expectsOutputToContain('Students marked cleared: 2, parents told: 0, waiting: 2 (no valid phone: 0).');
+        $this->assertSame([], $this->texts());
+
+        $this->artisan('sms:cleared-parents')->assertSuccessful()
+            ->expectsOutputToContain('Done: 2 sent, 0 not sent, 0 skipped');
+        $this->assertSame(['255754123401', '255754123402'], collect($this->texts())->pluck('to')->all());
+        $this->assertSame(0, ParentSms::clearedWaiting($this->school));
+
+        // Switched off: the command says so and sends nothing.
+        $this->pays('0003');
+        $this->settings(['cleared_parent' => false]);
+        $this->artisan('sms:cleared-parents')->assertSuccessful()
+            ->expectsOutputToContain("Parents' SMS switched on: NO")
+            ->expectsOutputToContain('Nothing sent: see NO above.');
+        $this->assertCount(2, $this->texts());
+    }
+
+    public function test_the_settings_page_shows_what_was_sent_and_why_an_sms_was_not(): void
+    {
+        $admin = User::factory()->create(['school_id' => $this->school->id]);
+        $admin->assignRole(Role::findOrCreate('Admin', 'web'));
+        $admin->givePermissionTo(Permission::findOrCreate('send sms', 'web'));
+        SmsLog::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'batch_id' => 'b', 'category' => 'cleared_parent', 'dedupe_key' => 'cleared:1:2027',
+            'recipient_phone' => '255754123401', 'message' => 'x', 'status' => 'failed', 'error_message' => 'Beem 111: Invalid Sender Id',
+        ]);
+
+        $this->actingAs($admin);
+        app()->instance('currentSchool', $this->school);
+        $this->get(route('sms.automatic'))->assertOk()
+            ->assertSee('Students marked cleared for 2027: 0')
+            ->assertSee('not sent: 1')
+            ->assertSee('Beem 111: Invalid Sender Id');
+    }
+
     public function test_the_update_marks_not_told_the_students_whose_parent_got_no_sms_saying_so(): void
     {
         foreach (['0001', '0002', '0003', '0004'] as $adm) {

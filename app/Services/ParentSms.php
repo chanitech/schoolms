@@ -473,6 +473,74 @@ class ParentSms
             ->where(fn ($q) => $q->whereNull('cleared_told_for_year')->orWhere('cleared_told_for_year', '!=', $year));
     }
 
+    /**
+     * Where the parents' "cleared to report" SMS stand, for SMS -> Automatic
+     * SMS and sms:cleared-parents: when nothing goes out, it says why.
+     *
+     * @return array{year:?int, on:bool, configured:bool, marked:int, told:int, waiting:int, no_phone:int, sent:int, failed:int, last_error:?string, last_error_at:mixed}
+     */
+    public static function clearedReport(School $school): array
+    {
+        $year = FirstTermClearance::year($school);
+        $sms = app(SmsService::class);
+        $marked = Student::withoutGlobalScope('school')->where('school_id', $school->id)->where('status', 'active')->where('cleared_for_year', $year ?? 0);
+        $waiting = $year ? self::clearedNotTold($school, $year)->with(['guardian' => fn ($q) => $q->withoutGlobalScopes()])->get() : collect();
+        $logs = SmsLog::withoutGlobalScope('school')->where('school_id', $school->id)->where('category', 'cleared_parent');
+        $lastFailure = (clone $logs)->where('status', '!=', 'sent')->latest('id')->first();
+
+        return [
+            'year' => $year,
+            'on' => (bool) self::settings($school)['cleared_parent'],
+            'configured' => $sms->isConfigured(),
+            'marked' => (clone $marked)->count(),
+            'told' => (clone $marked)->where('cleared_told_for_year', $year ?? 0)->count(),
+            'waiting' => $waiting->count(),
+            'no_phone' => $waiting->filter(fn (Student $s) => ! $sms->normalizePhone($s->guardian?->phone))->count(),
+            'sent' => (clone $logs)->where('status', 'sent')->count(),
+            'failed' => (clone $logs)->where('status', '!=', 'sent')->count(),
+            'last_error' => $lastFailure?->error_message,
+            'last_error_at' => $lastFailure?->created_at,
+        ];
+    }
+
+    /**
+     * Text every parent still waiting now, with no time limit
+     * (sms:cleared-parents over SSH). Stops after five refusals in a row.
+     *
+     * @param  callable(string):void|null  $report  told of each SMS that failed
+     * @return array{sent:int, failed:int, skipped:int}
+     */
+    public static function tellAllCleared(School $school, ?callable $report = null): array
+    {
+        $result = ['sent' => 0, 'failed' => 0, 'skipped' => 0];
+        $year = FirstTermClearance::year($school);
+        if (! $year) {
+            return $result;
+        }
+        $sms = app(self::class);
+        $refusedInARow = 0;
+        foreach (self::clearedNotTold($school, $year)->orderBy('cleared_at')->orderBy('id')->pluck('id') as $id) {
+            $student = Student::withoutGlobalScopes(['school', 'admitted'])->find($id);
+            if (! $student) {
+                continue;
+            }
+            $outcome = $sms->clearedOutcome($student, $year);
+            $result[$outcome === 'sent' ? 'sent' : ($outcome === 'failed' ? 'failed' : 'skipped')]++;
+            if ($outcome !== 'failed') {
+                $refusedInARow = 0;
+                continue;
+            }
+            $error = SmsLog::where('dedupe_key', "cleared:{$student->id}:{$year}")->latest('id')->value('error_message');
+            $report && $report(trim("{$student->first_name} {$student->last_name}")." ({$student->admission_no}): ".($error ?: 'not sent'));
+            if (++$refusedInARow >= 5) {
+                $report && $report('Five refusals in a row: stopped. Fix the reason above and run it again.');
+                break;
+            }
+        }
+
+        return $result;
+    }
+
     /** How many parents are still to be told (SMS -> Automatic SMS). */
     public static function clearedWaiting(School $school): int
     {

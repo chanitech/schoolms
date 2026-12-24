@@ -103,6 +103,23 @@
                                                 @else
                                                     Switching this on texts {{ number_format($clearedWaiting) }} {{ $clearedWaiting === 1 ? 'parent' : 'parents' }} of students already cleared (about {{ number_format($clearedWaiting) }} SMS) straight away.
                                                 @endif
+                                                <div class="mt-1">
+                                                    Students marked cleared for {{ $clearedReport['year'] ?? '—' }}: {{ number_format($clearedReport['marked']) }} ·
+                                                    parents told: {{ number_format($clearedReport['told']) }} ·
+                                                    SMS sent: {{ number_format($clearedReport['sent']) }}
+                                                    @if($clearedReport['failed'] > 0)
+                                                        · <span class="text-danger">not sent: {{ number_format($clearedReport['failed']) }}</span>
+                                                    @endif
+                                                </div>
+                                                @if($clearedReport['waiting'] > 0 && $clearedReport['no_phone'] > 0)
+                                                    <div class="text-warning">{{ number_format($clearedReport['no_phone']) }} of the waiting students have no valid parent phone, so they cannot be texted (add the guardian's phone).</div>
+                                                @endif
+                                                @if(! $clearedReport['configured'])
+                                                    <div class="text-danger">SMS is not set up on this server (BEEM_API_KEY and BEEM_SECRET_KEY), so nothing can be sent.</div>
+                                                @endif
+                                                @if($clearedReport['last_error'])
+                                                    <div class="text-danger">Last SMS not sent{{ $clearedReport['last_error_at'] ? ' ('.$clearedReport['last_error_at']->format('d/m H:i').')' : '' }}: {{ $clearedReport['last_error'] }}</div>
+                                                @endif
                                             </div>
                                         @endif
                                         @if($key === 'cleared_staff')
