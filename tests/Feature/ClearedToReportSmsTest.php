@@ -1,0 +1,200 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AcademicSession;
+use App\Models\Bill;
+use App\Models\Guardian;
+use App\Models\School;
+use App\Models\SchoolClass;
+use App\Models\SmsLog;
+use App\Models\Student;
+use App\Models\StudentBill;
+use App\Models\User;
+use App\Services\ClearedToReportSms;
+use App\Services\FirstTermClearance;
+use App\Services\ParentSms;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+/**
+ * Once a day the registrar (or whichever roles the school ticks) gets one
+ * SMS with how many students were cleared to report since the last one.
+ */
+class ClearedToReportSmsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private School $school;
+    private SchoolClass $form2;
+    private Bill $term1;
+    private User $registrar;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app()->forgetInstance('currentSchool');
+        config(['services.beem.api_key' => 'test-key', 'services.beem.secret_key' => 'test-secret', 'services.beem.sender_id' => 'KASS']);
+        Http::fake(['apisms.beem.africa/*' => Http::response(['successful' => true, 'request_id' => 77, 'code' => 100, 'message' => 'Message Submitted Successfully'])]);
+        Carbon::setTestNow('2027-01-05 09:00:00');
+
+        $this->school = School::create(['name' => 'Kitungwa Adventist Secondary School', 'slug' => 'kitungwa', 'subscription_status' => 'active', 'plan' => 'pro']);
+        config(['tenancy.default_school_id' => $this->school->id]);
+        AcademicSession::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => '2026', 'start_date' => '2026-01-05', 'end_date' => '2026-12-04', 'is_current' => false]);
+        $y2027 = AcademicSession::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => '2027', 'start_date' => '2027-01-11', 'end_date' => '2027-12-03', 'is_current' => true]);
+        $this->form2 = SchoolClass::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => 'Form 2 A', 'level' => '2', 'section' => 'A', 'capacity' => 60]);
+        $this->term1 = Bill::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'title' => 'School Fees Term 1', 'amount' => 900000, 'class_id' => $this->form2->id,
+            'academic_session_id' => $y2027->id, 'due_date' => '2027-01-11', 'term' => 1,
+        ]);
+
+        // Four students with the first-term fees; none has paid yet.
+        foreach (['0001' => 'Asha', '0002' => 'Juma', '0003' => 'Neema', '0004' => 'Baraka'] as $adm => $first) {
+            $this->student($adm, $first);
+        }
+
+        Role::findOrCreate('Registrar', 'web');
+        Role::findOrCreate('Teacher', 'web');
+        $this->registrar = User::factory()->create(['school_id' => $this->school->id, 'name' => 'Rehema Registrar', 'phone' => '0713000001']);
+        $this->registrar->assignRole('Registrar');
+        User::factory()->create(['school_id' => $this->school->id, 'phone' => '0713000002'])->assignRole('Teacher');
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    private function student(string $adm, string $first): Student
+    {
+        $guardian = Guardian::factory()->create(['school_id' => $this->school->id, 'phone' => '07541234'.substr($adm, -2), 'first_name' => 'Mama', 'last_name' => $first]);
+        $student = Student::factory()->create([
+            'school_id' => $this->school->id, 'admission_no' => $adm, 'class_id' => $this->form2->id,
+            'first_name' => $first, 'middle_name' => null, 'last_name' => 'Mushi',
+            'academic_session_id' => null, 'guardian_id' => $guardian->id, 'phone' => null, 'status' => 'active',
+        ]);
+        StudentBill::withoutGlobalScope('school')->create([
+            'school_id' => $this->school->id, 'student_id' => $student->id, 'bill_id' => $this->term1->id,
+            'total_amount' => 900000, 'amount_paid' => 0, 'balance' => 900000, 'status' => 'unpaid', 'due_date' => '2027-01-11',
+        ]);
+
+        return $student;
+    }
+
+    /** The student pays the first term: FirstTermClearance marks them cleared now. */
+    private function pays(string $adm): void
+    {
+        $student = Student::withoutGlobalScope('school')->where('admission_no', $adm)->sole();
+        StudentBill::withoutGlobalScope('school')->where('student_id', $student->id)->update(['amount_paid' => 900000, 'balance' => 0, 'status' => 'paid']);
+        $this->assertSame('cleared', FirstTermClearance::check($student));
+    }
+
+    private function settings(array $settings): void
+    {
+        $this->school->update(['sms_settings' => $settings]);
+        $this->school = $this->school->fresh();
+    }
+
+    /** @return array<int, array{to:string, message:string}> */
+    private function texts(): array
+    {
+        return Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))
+            ->map(fn ($pair) => ['to' => collect($pair[0]['recipients'])->pluck('dest_addr')->implode(','), 'message' => $pair[0]['message']])
+            ->values()->all();
+    }
+
+    public function test_the_registrar_gets_one_sms_a_day_with_the_students_cleared_since_the_last(): void
+    {
+        $this->settings(['cleared_staff' => true, 'cleared_roles' => ['Registrar'], 'cleared_hour' => 18]);
+        $this->pays('0001');
+        Carbon::setTestNow('2027-01-05 11:00:00');
+        $this->pays('0002');
+
+        // Before 18:00 nothing goes.
+        $this->assertNull(ClearedToReportSms::sendIfDue($this->school));
+
+        // After 18:00 the next page anybody opens sends it, after the page has gone out.
+        Carbon::setTestNow('2027-01-05 18:20:00');
+        $this->actingAs($this->registrar);
+        app()->instance('currentSchool', $this->school);
+        $this->get(route('dashboard'));
+
+        $this->assertSame([[
+            'to' => '255713000001',
+            'message' => 'Wanafunzi 2 wamekidhi kuripoti 2027 tangu 05/01 00:00. Jumla: 2 kati ya 4. Orodha: ShulePRO > Cleared to report.',
+        ]], $this->texts());
+        $this->assertSame('cleared_staff', SmsLog::withoutGlobalScope('school')->sole()->category);
+
+        // Later pages that day send nothing more.
+        Carbon::setTestNow('2027-01-05 21:00:00');
+        $this->pays('0003');
+        $this->get(route('dashboard'));
+        $this->assertCount(1, $this->texts());
+
+        // The next day: only who was cleared since the last SMS.
+        Carbon::setTestNow('2027-01-06 18:05:00');
+        $this->assertSame(['sent' => 1, 'new' => 1], ClearedToReportSms::sendIfDue($this->school));
+        $this->assertSame('Wanafunzi 1 wamekidhi kuripoti 2027 tangu 05/01 18:20. Jumla: 3 kati ya 4. Orodha: ShulePRO > Cleared to report.', $this->texts()[1]['message']);
+
+        // A day nobody was cleared sends nothing.
+        Carbon::setTestNow('2027-01-07 19:00:00');
+        $this->assertSame(['sent' => 0, 'new' => 0], ClearedToReportSms::sendIfDue($this->school));
+        $this->assertCount(2, $this->texts());
+    }
+
+    public function test_nothing_goes_while_switched_off_or_with_no_role_ticked(): void
+    {
+        $this->pays('0001');
+        Carbon::setTestNow('2027-01-05 19:00:00');
+
+        $this->settings(['cleared_staff' => false, 'cleared_roles' => ['Registrar']]);
+        $this->assertNull(ClearedToReportSms::sendIfDue($this->school));
+
+        $this->settings(['cleared_staff' => true, 'cleared_roles' => []]);
+        $this->assertSame(['sent' => 0, 'new' => 0], ClearedToReportSms::sendIfDue($this->school));
+        $this->assertSame([], $this->texts());
+
+        $this->artisan('sms:cleared-to-report')->assertSuccessful();
+        $this->artisan('schedule:list')->expectsOutputToContain('php artisan sms:cleared-to-report')->assertSuccessful();
+    }
+
+    public function test_big_numbers_fit_in_one_sms_in_both_languages(): void
+    {
+        foreach (['sw', 'en'] as $language) {
+            $message = ClearedToReportSms::message(['new' => 1234, 'year' => 2027, 'since' => now(), 'cleared' => 12345, 'total' => 23456], $language);
+            $this->assertLessThanOrEqual(ParentSms::SMS_LENGTH, mb_strlen($message), $message);
+            $this->assertStringContainsString('12,345', $message);
+        }
+    }
+
+    public function test_the_settings_page_switches_it_on_with_the_registrar_and_the_hour(): void
+    {
+        $admin = User::factory()->create(['school_id' => $this->school->id]);
+        $admin->assignRole(Role::findOrCreate('Admin', 'web'));
+        $admin->givePermissionTo(Permission::findOrCreate('send sms', 'web'));
+        $this->actingAs($admin);
+        app()->instance('currentSchool', $this->school);
+
+        $this->get(route('sms.automatic'))->assertOk()
+            ->assertSee('Students cleared to report → staff (once a day)', false)
+            ->assertSee('Wanafunzi 23 wamekidhi kuripoti 2027');
+
+        $this->post(route('sms.automatic.save'), [
+            'cleared_staff' => '1', 'cleared_roles' => ['Registrar'], 'cleared_hour' => 17, 'language' => 'sw', 'reminder_days' => 3,
+        ])->assertRedirect(route('sms.automatic'));
+
+        $settings = ParentSms::settings($this->school->fresh());
+        $this->assertTrue($settings['cleared_staff']);
+        $this->assertSame(['Registrar'], $settings['cleared_roles']);
+        $this->assertSame(17, $settings['cleared_hour']);
+
+        app()->instance('currentSchool', $this->school->fresh());
+        $this->get(route('sms.automatic'))->assertSee('Told: Rehema Registrar.');
+    }
+}

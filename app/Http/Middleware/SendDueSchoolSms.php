@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\ClearedToReportSms;
 use App\Services\WeeklyFeesSummary;
 use Closure;
 use Illuminate\Http\Request;
@@ -10,11 +11,12 @@ use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 /**
- * Sends the open school's weekly fees summary once its day and hour have
- * come (SMS -> Automatic SMS), after the response has gone out, so the
- * school needs no cron on the server. WeeklyFeesSummary::sendIfDue() is one
- * cache read when nothing is due, and sends at most once a week. A failure
- * is logged and never affects the page.
+ * Sends the open school's timed SMS once their hour has come (SMS ->
+ * Automatic SMS), after the response has gone out, so the school needs no
+ * cron on the server: the weekly fees summary (WeeklyFeesSummary, at most
+ * once a week) and the daily "cleared to report" count (ClearedToReportSms,
+ * at most once a day). Each is one cache read when nothing is due. A
+ * failure is logged and never affects the page.
  */
 class SendDueSchoolSms
 {
@@ -33,6 +35,12 @@ class SendDueSchoolSms
             WeeklyFeesSummary::sendIfDue(app('currentSchool'));
         } catch (Throwable $e) {
             Log::warning('Weekly fees summary could not be sent', ['school' => app('currentSchool')->id, 'error' => $e->getMessage()]);
+        }
+
+        try {
+            ClearedToReportSms::sendIfDue(app('currentSchool'));
+        } catch (Throwable $e) {
+            Log::warning('Cleared to report SMS could not be sent', ['school' => app('currentSchool')->id, 'error' => $e->getMessage()]);
         }
     }
 }

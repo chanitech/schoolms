@@ -45,6 +45,9 @@ class ParentSms
         'summary_roles' => ['treasurer', 'accountant'],
         'summary_day' => 1,        // 1 = Monday ... 7 = Sunday
         'summary_hour' => 7,       // from 07:00
+        'cleared_staff' => false,  // once a day: students cleared to report, to the staff in cleared_roles (ClearedToReportSms)
+        'cleared_roles' => [],
+        'cleared_hour' => 18,      // from 18:00
         'language'      => 'sw',
         'reminder_days' => 3,
         'signature'     => null,

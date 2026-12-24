@@ -43,6 +43,7 @@
                         'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website, the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it.'],
                         'admitted'     => ['fas fa-user-check', 'Form One student admitted → parent', 'When the school admits a Form One registration (Students Management → Form One registrations → Admit), the parent gets the class and the admission number.'],
                         'admitted_staff' => ['fas fa-user-graduate', 'Form One student admitted → staff', 'The staff in the roles ticked below (for example the second master or the registrar) get one SMS per admission, with how many of the year\'s Form One are admitted so far. The person who admitted the student is not texted.'],
+                        'cleared_staff' => ['fas fa-clipboard-check', 'Students cleared to report → staff (once a day)', 'Once a day, from the hour chosen below, the staff in the roles ticked (for example the registrar) get one SMS with how many students were cleared to report since the last one (first-term fees and any old debt paid) and the total so far. Nothing is sent on a day nobody was cleared. The names are on Students → Cleared to report. It goes out the first time anyone opens ShulePRO after that hour, so nothing has to be set up on the server. The preview uses sample numbers.'],
                         'weekly_summary' => ['fas fa-chart-pie', 'Weekly fees summary → treasurer and accountants', 'Once a week, on the day and from the hour chosen below, the staff in the roles ticked get one SMS with the year\'s fees for all students (Form One registrations included): billed, paid, balance, the debt left from earlier years and the website payments waiting for verification. An accountant with a fees bank (Staff → Fees bank) sees their own bank\'s waiting payments. It goes out the first time anyone opens ShulePRO after that time, so nothing has to be set up on the server. The preview uses today\'s figures.'],
                     ];
                 @endphp
@@ -89,6 +90,37 @@
                                                     @else
                                                         Told now: {{ $admissionStaff->pluck('name')->implode(', ') }}.
                                                     @endif
+                                                </div>
+                                            </div>
+                                        @endif
+                                        @if($key === 'cleared_staff')
+                                            <div class="mt-2 small">
+                                                <div class="font-weight-bold mb-1">Roles to tell</div>
+                                                @forelse($roles as $role)
+                                                    <div class="custom-control custom-checkbox custom-control-inline">
+                                                        <input type="checkbox" class="custom-control-input" id="clrrole-{{ $loop->index }}" name="cleared_roles[]" value="{{ $role }}"
+                                                               {{ in_array($role, (array) $settings['cleared_roles'], true) ? 'checked' : '' }} {{ $canEdit ? '' : 'disabled' }}>
+                                                        <label class="custom-control-label" for="clrrole-{{ $loop->index }}">{{ $role }}</label>
+                                                    </div>
+                                                @empty
+                                                    <span class="text-muted">No staff roles yet.</span>
+                                                @endforelse
+                                                <div class="text-muted mt-1">
+                                                    @if((array) $settings['cleared_roles'] === [])
+                                                        No role ticked: nobody is told. If there is no "Registrar" role yet, create it under Roles &amp; Permissions → Roles and give it to the registrar (Staff → edit).
+                                                    @elseif($clearedStaff->isEmpty())
+                                                        Nobody in these roles has a phone on their staff record, so nobody is told yet.
+                                                    @else
+                                                        Told: {{ $clearedStaff->pluck('name')->implode(', ') }}.
+                                                    @endif
+                                                </div>
+                                                <div class="form-inline mt-2">
+                                                    <label class="mr-2" for="cleared_hour">Send each day from</label>
+                                                    <select name="cleared_hour" id="cleared_hour" class="form-control form-control-sm" {{ $canEdit ? '' : 'disabled' }}>
+                                                        @foreach(range(5, 22) as $hour)
+                                                            <option value="{{ $hour }}" {{ (int) $settings['cleared_hour'] === $hour ? 'selected' : '' }}>{{ sprintf('%02d:00', $hour) }}</option>
+                                                        @endforeach
+                                                    </select>
                                                 </div>
                                             </div>
                                         @endif

@@ -8,6 +8,8 @@ use App\Models\SmsLog;
 use App\Models\Staff;
 use App\Models\Student;
 use App\Services\ParentSms;
+use App\Services\ClearedToReportSms;
+use App\Services\FirstTermClearance;
 use App\Services\WeeklyFeesSummary;
 use App\Services\SmsService;
 use Illuminate\Http\Request;
@@ -75,7 +77,7 @@ class SmsController extends Controller
         $settings = ParentSms::settings($school);
         $previews = ParentSms::previews($school, $settings);
         $configured = $this->sms->isConfigured();
-        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary'])
+        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary', 'cleared_staff'])
             ->where('created_at', '>=', now()->subDays(30))->where('status', 'sent')
             ->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category');
 
@@ -87,7 +89,12 @@ class SmsController extends Controller
         $previews['weekly_summary'] = WeeklyFeesSummary::message(WeeklyFeesSummary::figures($school), $settings['language'], null);
         $summaryStaff = WeeklyFeesSummary::recipients($school, (array) $settings['summary_roles']);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff'));
+        // The daily "cleared to report" count, with sample numbers, and who gets it.
+        $previews['cleared_staff'] = ClearedToReportSms::message(['new' => 23, 'year' => FirstTermClearance::year($school) ?? now()->year,
+            'since' => now()->subDay()->setTime((int) $settings['cleared_hour'], 0), 'cleared' => 341, 'total' => 610], $settings['language']);
+        $clearedStaff = ParentSms::admissionStaff((array) $settings['cleared_roles']);
+
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff', 'clearedStaff'));
     }
 
     public function saveAutomatic(Request $request)
@@ -107,6 +114,9 @@ class SmsController extends Controller
             'summary_roles.*'  => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
             'summary_day'      => 'nullable|integer|between:1,7',
             'summary_hour'     => 'nullable|integer|between:5,20',
+            'cleared_roles'    => 'nullable|array',
+            'cleared_roles.*'  => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
+            'cleared_hour'     => 'nullable|integer|between:5,22',
         ], [
             'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
         ]);
@@ -128,6 +138,9 @@ class SmsController extends Controller
             'summary_roles' => array_values($data['summary_roles'] ?? []),
             'summary_day'   => (int) ($data['summary_day'] ?? $old['summary_day']),
             'summary_hour'  => (int) ($data['summary_hour'] ?? $old['summary_hour']),
+            'cleared_staff' => $request->boolean('cleared_staff'),
+            'cleared_roles' => array_values($data['cleared_roles'] ?? []),
+            'cleared_hour'  => (int) ($data['cleared_hour'] ?? $old['cleared_hour']),
             'language'      => $data['language'],
             'reminder_days' => (int) $data['reminder_days'],
             'signature'     => ($data['signature'] ?? null) ?: null,
