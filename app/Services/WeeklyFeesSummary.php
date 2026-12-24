@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Payment;
 use App\Models\School;
+use App\Models\SmsLog;
 use App\Models\Student;
 use App\Models\StudentBill;
 use App\Models\User;
@@ -177,10 +178,11 @@ class WeeklyFeesSummary
 
     /**
      * Send this week's summary if it is switched on, its time has come and it
-     * has not gone out this week. Cheap when there is nothing to do: one
-     * cache read per page.
+     * has not gone out this week. Only to people whose figures changed since
+     * their last summary: a week with no change sends nothing (the school
+     * asked for it). Cheap when there is nothing to do: one cache read per page.
      *
-     * @return array{sent:int, people:int}|null null when nothing was due
+     * @return array{sent:int, people:int, unchanged:int}|null null when nothing was due
      */
     public static function sendIfDue(School $school, ?Carbon $now = null): ?array
     {
@@ -195,7 +197,7 @@ class WeeklyFeesSummary
         }
 
         try {
-            $result = self::send($school, $now);
+            $result = self::send($school, $now, onlyChanged: true);
             // Nobody to tell yet (no phones): look again in an hour.
             Cache::put($done, 1, $result['people'] > 0 ? $now->copy()->endOfWeek(Carbon::SUNDAY) : $now->copy()->addHour());
 
@@ -208,33 +210,53 @@ class WeeklyFeesSummary
     /**
      * Send this week's summary now, once per person per week (a second run
      * in the same week sends nothing). "Send now" on SMS -> Automatic SMS
-     * calls it directly, also before the summary is switched on.
+     * calls it directly, also before the summary is switched on, and sends
+     * even when nothing changed.
      *
-     * @return array{sent:int, people:int}
+     * @param  bool  $onlyChanged  leave out people whose last summary said the same
+     * @return array{sent:int, people:int, unchanged:int}
      */
-    public static function send(School $school, ?Carbon $now = null): array
+    public static function send(School $school, ?Carbon $now = null, bool $onlyChanged = false): array
     {
         $s = ParentSms::settings($school);
         $now ??= now();
         $people = self::recipients($school, (array) $s['summary_roles']);
         if ($people->isEmpty()) {
-            return ['sent' => 0, 'people' => 0];
+            return ['sent' => 0, 'people' => 0, 'unchanged' => 0];
         }
 
         $figures = self::figures($school);
         $sms = app(SmsService::class);
         $week = $now->format('o-\WW');
         $sent = 0;
+        $unchanged = 0;
 
         foreach ($people as $person) {
             $key = "weekly_summary:{$school->id}:{$week}:{$person['user']->id}";
-            if (\App\Models\SmsLog::where('dedupe_key', $key)->where('status', 'sent')->exists()) {
+            if (SmsLog::where('dedupe_key', $key)->where('status', 'sent')->exists()) {
                 continue;
             }
             $bank = $person['user']->fee_bank ?: null;
+            if ($onlyChanged && self::unchanged($school, $person['user'], $figures, $s['language'], $bank)) {
+                $unchanged++;
+                continue;
+            }
             $sent += $sms->sendSingle($person['phone'], self::message($figures, $s['language'], $bank, $now), 'weekly_summary', $person['name'], $key)['sent'];
         }
 
-        return ['sent' => $sent, 'people' => $people->count()];
+        return ['sent' => $sent, 'people' => $people->count(), 'unchanged' => $unchanged];
+    }
+
+    /**
+     * Whether the person's last summary said the same: today's figures,
+     * written with that summary's date, give the very same text.
+     */
+    private static function unchanged(School $school, User $user, array $figures, string $language, ?string $bank): bool
+    {
+        $last = SmsLog::where('category', 'weekly_summary')->where('status', 'sent')
+            ->where('dedupe_key', 'like', "weekly_summary:{$school->id}:%:{$user->id}")
+            ->latest('id')->first();
+
+        return $last !== null && self::message($figures, $language, $bank, $last->created_at) === $last->message;
     }
 }
