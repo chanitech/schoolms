@@ -77,13 +77,14 @@ class SmsController extends Controller
         $settings = ParentSms::settings($school);
         $previews = ParentSms::previews($school, $settings);
         $configured = $this->sms->isConfigured();
-        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary', 'cleared_staff', 'cleared_parent'])
+        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary', 'cleared_staff', 'cleared_parent', 'form_one_registered', 'form_one_staff', 'form_one_changed', 'form_one_message'])
             ->where('created_at', '>=', now()->subDays(30))->where('status', 'sent')
             ->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category');
 
         // Roles that can be told when a Form One student is admitted (second master, registrar...).
         $roles = $this->staffRoles();
         $admissionStaff = ParentSms::admissionStaff((array) $settings['admitted_roles']);
+        $formOneStaff = ParentSms::formOneStaff($school);
 
         // The weekly summary with this school's real figures, and who gets it.
         $previews['weekly_summary'] = WeeklyFeesSummary::message(WeeklyFeesSummary::figures($school), $settings['language'], null);
@@ -96,7 +97,7 @@ class SmsController extends Controller
         $clearedWaiting = ParentSms::clearedWaiting($school);
         $clearedReport = ParentSms::clearedReport($school);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
     }
 
     public function saveAutomatic(Request $request)
@@ -120,9 +121,18 @@ class SmsController extends Controller
             'cleared_roles.*'  => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
             'cleared_day'      => 'nullable|integer|between:1,7',
             'cleared_hour'     => 'nullable|integer|between:5,20',
+            'form_one_roles'   => 'nullable|array',
+            'form_one_roles.*' => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
+            // One person per line: phone, then name (no ShulePRO account needed).
+            'form_one_numbers' => 'nullable|string|max:2000',
         ], [
             'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
         ]);
+
+        $numbers = $this->formOneNumbers((string) ($data['form_one_numbers'] ?? ''));
+        if (is_string($numbers)) {
+            return back()->withInput()->withErrors(['form_one_numbers' => $numbers]);
+        }
 
         abort_unless(app()->bound('currentSchool'), 404, 'Open a school first.');
         $school = app('currentSchool');
@@ -134,6 +144,12 @@ class SmsController extends Controller
             'fee_reminder'  => $request->boolean('fee_reminder'),
             'not_accepted'  => $request->boolean('not_accepted'),
             'accountant_alert' => $request->boolean('accountant_alert'),
+            'form_one_registered' => $request->boolean('form_one_registered'),
+            'form_one_staff' => $request->boolean('form_one_staff'),
+            'form_one_roles' => array_values($data['form_one_roles'] ?? []),
+            'form_one_numbers' => $numbers,
+            'form_one_changed' => $request->boolean('form_one_changed'),
+            'form_one_message' => $request->boolean('form_one_message'),
             'admitted'      => $request->boolean('admitted'),
             'admitted_staff' => $request->boolean('admitted_staff'),
             'admitted_roles' => array_values($data['admitted_roles'] ?? []),
@@ -177,6 +193,30 @@ class SmsController extends Controller
             $result['sent'] === 0   => 'This week\'s summary has already been sent to everyone in the roles saved.',
             default                 => "Weekly summary sent to {$result['sent']} of {$result['people']} staff.",
         });
+    }
+
+    /**
+     * "0764 001 303 Brown Bukuku" per line → [['phone' => ..., 'name' => ...]],
+     * or what is wrong with a line.
+     *
+     * @return list<array{phone:string, name:string}>|string
+     */
+    private function formOneNumbers(string $text): array|string
+    {
+        $people = [];
+        foreach (preg_split('/\R/', $text) as $i => $line) {
+            $line = trim($line);
+            if ($line === '') continue;
+            if (! preg_match('/^(\+?[\d\s().-]{9,20})[\s,;:\-]*(\p{L}.*)?$/u', $line, $m) || ! $this->sms->normalizePhone($m[1])) {
+                return 'Line '.($i + 1).' ("'.\Illuminate\Support\Str::limit($line, 40).'") does not start with a valid Tanzanian phone number. Write the phone, then the name, for example: 0764 001 303 Head of school';
+            }
+            $people[] = ['phone' => trim($m[1]), 'name' => trim($m[2] ?? '')];
+        }
+        if (count($people) > 10) {
+            return 'Up to 10 people can be listed here: each one costs an SMS for every new bill.';
+        }
+
+        return $people;
     }
 
     /** Staff roles (every role but the parents'). */
