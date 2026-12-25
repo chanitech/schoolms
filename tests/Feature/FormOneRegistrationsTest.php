@@ -526,12 +526,13 @@ class FormOneRegistrationsTest extends TestCase
         $this->staff('treasurer', [], ['phone' => '0755 000 002', 'name' => 'Treasurer One']);
         $save = fn (array $data) => $this->actingAs($office)->post(route('sms.automatic.save'), $data + ['language' => 'sw', 'reminder_days' => 3]);
 
-        $save(['form_one_registered' => '1', 'form_one_staff' => '1', 'extras_staff' => '1', 'form_one_roles' => ['treasurer'],
+        $save(['form_one_registered' => '1', 'form_one_staff' => '1', 'extras_staff' => '1', 'extras_parent' => '1', 'form_one_roles' => ['treasurer'],
             'form_one_numbers' => "0764 001 303 Brown Bukuku (Head of school)\r\n\r\n+255 713 000 999, Second master"])
             ->assertRedirect(route('sms.automatic'));
         $settings = ParentSms::settings($this->school->fresh());
         $this->assertTrue($settings['form_one_registered']);
         $this->assertTrue($settings['extras_staff']);
+        $this->assertTrue($settings['extras_parent']);
         $this->assertSame(['treasurer'], $settings['form_one_roles']);
         $this->assertSame([
             ['phone' => '0764 001 303', 'name' => 'Brown Bukuku (Head of school)'],
@@ -541,6 +542,8 @@ class FormOneRegistrationsTest extends TestCase
         $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
             ->assertSee('New Form One bill → staff')
             ->assertSee('Bus, shop or pocket money chosen (Form Two and up) → staff')
+            ->assertSee('New bus, shop or pocket money bill (Form Two and up) → parent')
+            ->assertSee('Mpendwa mzazi, bili ya basi, duka na pesa ya matumizi ya Neema Kisaka iko tayari. Jumla TZS 261,000. Kitungwa Adventist Secondary School')   // one SMS
             ->assertSee('Bili mpya kutoka tovuti: Neema Kisaka (0231, Form 2): basi TZS 136,000, duka TZS 75,000, pesa ya matumizi TZS 50,000. Jumla TZS 261,000.')
             ->assertSee('Told now: Treasurer One, Brown Bukuku (Head of school), Second master.', false)
             ->assertSee("0764 001 303 Brown Bukuku (Head of school)\n+255 713 000 999 Second master", false);

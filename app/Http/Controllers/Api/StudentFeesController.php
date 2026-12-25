@@ -178,6 +178,8 @@ class StudentFeesController extends Controller
             // Pocket money on the account; left out by older websites (nothing changes).
             'uses_pocket' => 'nullable|boolean',
             'pocket_amount' => 'nullable|required_if:uses_pocket,true,1|integer|min:1000|max:5000000',
+            // The website's fees page, for the parent's SMS (left out by older websites).
+            'view_url' => 'nullable|url|max:200',
         ]);
         $bus = $request->boolean('uses_bus') ? $request->validate([
             'bus' => 'required|array',
@@ -226,9 +228,9 @@ class StudentFeesController extends Controller
             'admission_no' => $student->admission_no,
             'changes' => $result['changes'],
         ]);
-        // The people told of new Form One bills hear of it too (SMS → Automatic SMS).
+        // The parent and the people told of new Form One bills hear of it (SMS → Automatic SMS).
         $changes = $result['changes'];
-        ParentSms::afterResponse(fn (ParentSms $sms) => $sms->extrasChosen($school, $student, $year, $changes));
+        ParentSms::afterResponse(fn (ParentSms $sms) => $sms->extrasChosen($school, $student, $year, $changes, $data['phone'], $data['view_url'] ?? null));
 
         return response()->json(['changes' => $result['changes']] + FeeAccount::summary($student) + ['pocket' => \App\Services\PocketMoney::summary($student)]);
     }
