@@ -54,7 +54,7 @@ class FeePlansTest extends TestCase
 
         $this->school = School::create(['name' => 'Kitungwa', 'slug' => 'kitungwa', 'subscription_status' => 'active', 'plan' => 'pro',
             'sms_settings' => ['extras_parent' => true, 'extras_staff' => true, 'form_one_roles' => [],
-                'form_one_numbers' => [['phone' => '0682 662 122', 'name' => 'Brown Bukuku']], 'language' => 'sw', 'signature' => 'Kitungwa Adventist']]);
+                'form_one_numbers' => [['phone' => '0764 001 303', 'name' => 'Brown Bukuku']], 'language' => 'sw', 'signature' => 'Kitungwa Adventist']]);
         config(['tenancy.default_school_id' => $this->school->id]);
         $this->y2027 = AcademicSession::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => '2027', 'start_date' => '2027-01-11', 'end_date' => '2027-12-03', 'is_current' => true]);
         $this->class = SchoolClass::withoutGlobalScope('school')->create([
@@ -123,7 +123,7 @@ class FeePlansTest extends TestCase
         $this->assertSame([$this->term1->id], $this->billIds());
         $this->assertSame([
             ['to' => '255754123456', 'message' => 'Mpendwa mzazi, bili ya 2027 ya Asha Mussa iko tayari. Jumla TZS 1,326,000. Tazama: https://kass.ac.tz/fees Asante. Kitungwa Adventist'],
-            ['to' => '255682662122', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000. Jumla TZS 1,326,000.'],
+            ['to' => '255764001303', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000. Jumla TZS 1,326,000.'],
         ], $this->texts());
 
         // A second-term bill the school makes now skips her.
@@ -217,8 +217,9 @@ class FeePlansTest extends TestCase
 
         $this->choose($this->bus() + ['fee_plan' => 'term1'])->assertOk()->assertJsonPath('totals.balance', 1126000);
         $this->assertSame([
-            ['to' => '255754123456', 'message' => 'Mpendwa mzazi, bili ya 2027 ya Asha Mussa iko tayari. Jumla TZS 1,126,000. Tazama: https://kass.ac.tz/fees Asante. Kitungwa Adventist'],
-            ['to' => '255682662122', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, ziada ya 2026 -TZS 200,000. Jumla TZS 1,126,000.'],
+            // The parent is told the credit was deducted, even when the whole list does not fit.
+            ['to' => '255754123456', 'message' => 'Mpendwa mzazi, bili ya 2027 ya Asha iko tayari. Ziada ya 2026 TZS 200,000 imekatwa. Jumla TZS 1,126,000. Tazama: kass.ac.tz/fees Asante. Kitungwa Adventist'],
+            ['to' => '255764001303', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, ziada ya 2026 -TZS 200,000. Jumla TZS 1,126,000.'],
         ], $this->texts());
 
     }
@@ -229,6 +230,22 @@ class FeePlansTest extends TestCase
 
         $this->choose($this->bus() + ['fee_plan' => 'term1'])->assertOk()->assertJsonPath('totals.balance', 1704000);
         $this->assertSame('Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, deni la 2026 TZS 378,000. Jumla TZS 1,704,000.', $this->texts()[1]['message']);
+        $this->assertSame('Mpendwa mzazi, bili ya 2027 ya Asha iko tayari. Deni la 2026 TZS 378,000 limeongezwa. Jumla TZS 1,704,000. Tazama: kass.ac.tz/fees Asante. Kitungwa Adventist', $this->texts()[0]['message']);
+    }
+
+
+    public function test_the_credit_line_stays_in_one_sms_in_english_and_with_long_names(): void
+    {
+        $this->school->update(['sms_settings' => array_merge($this->school->sms_settings, ['language' => 'en'])]);
+        $this->student->update(['first_name' => 'Wilhelmina-Josephine', 'middle_name' => 'Kokubelwa', 'last_name' => 'Rwegasira-Mwakalinga']);
+        FeeAccount::setBroughtForward($this->student, 2026, -200000);
+        FeeAccount::useCredit($this->student);
+
+        $this->choose($this->bus() + ['fee_plan' => 'annual', 'uses_shop' => true,
+            'shop' => [['code' => 'viatu', 'name' => 'Viatu', 'price' => 40000, 'quantity' => 1]]])->assertOk();
+        $parent = $this->texts()[0]['message'];
+        $this->assertLessThanOrEqual(160, mb_strlen($parent));
+        $this->assertStringContainsString('Your 2026 credit of TZS 200,000 is deducted. Total TZS 2,356,000.', $parent);
     }
 
 }
