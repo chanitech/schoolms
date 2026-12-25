@@ -40,7 +40,7 @@
                         'receipt'      => ['fas fa-receipt', 'Payment receipt', 'When a payment is recorded, the parent gets the amount, the remaining balance and the receipt number. When the payment completes the first term (Students → Cleared to report), the same SMS says the student may report.'],
                         'fee_reminder' => ['fas fa-bell', 'Fee reminders', 'Each morning at 08:00, parents with an unpaid balance get a reminder before the due date and on the due date. Only bills with a due date are reminded: set it when you make or edit a class bill.'],
                         'not_accepted' => ['fas fa-times-circle', 'Payment not accepted', 'When the accountant flags a payment a parent recorded on the school website, the parent is told, with the reason you write when flagging it.'],
-                        'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website, the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it.'],
+                        'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website (Form One or continuing students), the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it. The other people listed below (for example the head of school) get the same SMS for every website payment.'],
                         'form_one_registered' => ['fas fa-file-invoice', 'New Form One bill → parent', 'When a parent sends the joining form on the school website, they get one SMS with the bill total and the link to "Find my bill". Bills moved from the website\'s old records and later edits send nothing. The school website sends no SMS of its own: every Form One SMS is switched on here.'],
                         'form_one_staff' => ['fas fa-user-plus', 'New Form One bill → staff', 'The staff in the roles ticked below and the other people listed (for example the head of school) get one SMS for each new bill, with how many have registered for the year so far. A staff member\'s phone comes from their account or staff record.'],
                         'extras_staff' => ['fas fa-bus', 'Bus, shop or pocket money chosen (Form Two and up) → staff', 'When the parent of a continuing student adds or changes the school bus, school shop items or pocket money on the school website, the same people as "New Form One bill → staff" (the roles ticked and the other people listed there) get one SMS with what the student now has for the year and the total. Removing them sends nothing, and the same choice is not texted twice.'],
@@ -97,6 +97,15 @@
                                                         Told now: {{ $admissionStaff->pluck('name')->implode(', ') }}.
                                                     @endif
                                                 </div>
+                                            </div>
+                                        @endif
+                                        @if($key === 'accountant_alert')
+                                            <div class="mt-2 small">
+                                                <label for="payment_numbers" class="font-weight-bold mb-1 d-block">Also tell <span class="font-weight-normal text-muted">(no ShulePRO account needed)</span></label>
+                                                <textarea name="payment_numbers" id="payment_numbers" rows="2" class="form-control form-control-sm @error('payment_numbers') is-invalid @enderror"
+                                                          placeholder="0764 001 303 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('payment_numbers', collect((array) $settings['payment_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
+                                                @error('payment_numbers')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                                <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10. Each one costs an SMS for every website payment.</div>
                                             </div>
                                         @endif
                                         @if($key === 'form_one_staff')

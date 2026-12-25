@@ -125,6 +125,7 @@ class SmsController extends Controller
             'form_one_roles.*' => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
             // One person per line: phone, then name (no ShulePRO account needed).
             'form_one_numbers' => 'nullable|string|max:2000',
+            'payment_numbers' => 'nullable|string|max:2000',
         ], [
             'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
         ]);
@@ -132,6 +133,10 @@ class SmsController extends Controller
         $numbers = $this->formOneNumbers((string) ($data['form_one_numbers'] ?? ''));
         if (is_string($numbers)) {
             return back()->withInput()->withErrors(['form_one_numbers' => $numbers]);
+        }
+        $paymentNumbers = $this->formOneNumbers((string) ($data['payment_numbers'] ?? ''));
+        if (is_string($paymentNumbers)) {
+            return back()->withInput()->withErrors(['payment_numbers' => $paymentNumbers]);
         }
 
         abort_unless(app()->bound('currentSchool'), 404, 'Open a school first.');
@@ -144,6 +149,7 @@ class SmsController extends Controller
             'fee_reminder'  => $request->boolean('fee_reminder'),
             'not_accepted'  => $request->boolean('not_accepted'),
             'accountant_alert' => $request->boolean('accountant_alert'),
+            'payment_numbers' => $paymentNumbers,
             'form_one_registered' => $request->boolean('form_one_registered'),
             'form_one_staff' => $request->boolean('form_one_staff'),
             'form_one_roles' => array_values($data['form_one_roles'] ?? []),
@@ -214,7 +220,7 @@ class SmsController extends Controller
             $people[] = ['phone' => trim($m[1]), 'name' => trim($m[2] ?? '')];
         }
         if (count($people) > 10) {
-            return 'Up to 10 people can be listed here: each one costs an SMS for every new bill.';
+            return 'Up to 10 people can be listed here: each one costs an SMS every time.';
         }
 
         return $people;

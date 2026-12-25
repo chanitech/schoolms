@@ -44,6 +44,7 @@ class ParentSms
         'fee_reminder'  => false,
         'not_accepted'  => false,
         'accountant_alert' => false,
+        'payment_numbers' => [],        // also told of each website payment: [['phone' => '0764 001 303', 'name' => 'Head of school'], ...]
         'form_one_registered' => false, // a Form One bill made on the school website: the parent
         'form_one_staff' => false,      // ...and the staff in form_one_roles and the people in form_one_numbers
         'form_one_roles' => ['treasurer'],
@@ -850,7 +851,13 @@ class ParentSms
             $key = "accountant_alert:{$payment->id}";
             if ($this->alreadySent($key)) return 0;
 
-            $recipients = self::bankAccountants($payment->bank);
+            // The bank's accountant, and the other people listed (for example the head of school).
+            $sms = $this->sms;
+            $recipients = self::bankAccountants($payment->bank)
+                ->concat(self::people((array) $s['payment_numbers']))
+                ->filter(fn ($r) => $sms->normalizePhone($r['phone']))
+                ->unique(fn ($r) => $sms->normalizePhone($r['phone']))
+                ->values();
             if ($recipients->isEmpty()) return 0;
 
             $payment->loadMissing('student');
@@ -1057,8 +1064,7 @@ class ParentSms
     {
         $s = self::settings($school);
         $sms = app(SmsService::class);
-        $others = collect((array) $s['form_one_numbers'])
-            ->map(fn ($p) => ['phone' => (string) ($p['phone'] ?? ''), 'name' => trim((string) ($p['name'] ?? ''))]);
+        $others = self::people((array) $s['form_one_numbers']);
 
         $bound = app()->bound('currentSchool');
         if (! $bound) app()->instance('currentSchool', $school);
@@ -1072,6 +1078,16 @@ class ParentSms
             ->filter(fn ($r) => $sms->normalizePhone($r['phone']))
             ->unique(fn ($r) => $sms->normalizePhone($r['phone']))
             ->values();
+    }
+
+    /**
+     * People listed by phone and name under SMS → Automatic SMS (no account needed).
+     *
+     * @return Collection<int, array{phone:string, name:string}>
+     */
+    private static function people(array $list): Collection
+    {
+        return collect($list)->map(fn ($p) => ['phone' => (string) ($p['phone'] ?? ''), 'name' => trim((string) ($p['name'] ?? ''))]);
     }
 
     /**
