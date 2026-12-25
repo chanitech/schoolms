@@ -203,6 +203,42 @@ class FeeSmsTest extends TestCase
         $this->assertSame('accountant_alert', $log->category);
     }
 
+    public function test_the_other_people_listed_get_every_website_payment_alert_too(): void
+    {
+        $this->settings(['accountant_alert' => true, 'payment_numbers' => [
+            ['phone' => '0682 662 122', 'name' => 'Brown Bukuku'],
+            ['phone' => '+255 711 000 003', 'name' => 'Also the accountant'],   // texted once
+        ]]);
+        $this->user('accountant', 'nmb', '0711000003');
+
+        $this->postJson('/api/public/student-fees/kitungwa/payments', [
+            'admission_no' => '0001', 'phone' => '0754123456', 'amount' => 764000, 'method' => 'NMB Bank',
+            'reference' => 'NMB-764', 'payment_date' => now()->toDateString(),
+        ], ['X-API-Key' => $this->apiKey])->assertCreated();
+
+        $texts = $this->texts();
+        $this->assertCount(1, $texts);
+        $this->assertSame('255711000003,255682662122', $texts[0]['to']);
+        $this->assertSame('Malipo mapya ya tovuti: TZS 764,000, Asha Mussa (0001), NMB Bank, kumb. NMB-764. Yahakiki kwenye ShulePRO.', $texts[0]['message']);
+        $this->assertSame(2, SmsLog::withoutGlobalScope('school')->where('category', 'accountant_alert')->count());
+
+        // A bank with no accountant: the treasurer and the people listed.
+        $this->user('treasurer', null, '0711000005');
+        $this->postJson('/api/public/student-fees/kitungwa/payments', [
+            'admission_no' => '0001', 'phone' => '0754123456', 'amount' => 250000, 'method' => 'CRDB Bank',
+            'reference' => 'CRDB-1', 'payment_date' => now()->toDateString(),
+        ], ['X-API-Key' => $this->apiKey])->assertCreated();
+        $this->assertSame('255711000005,255682662122,255711000003', $this->texts()[1]['to']);
+
+        // Switched off: nobody, the people listed included.
+        $this->settings(['accountant_alert' => false, 'payment_numbers' => [['phone' => '0682 662 122', 'name' => 'Brown Bukuku']]]);
+        $this->postJson('/api/public/student-fees/kitungwa/payments', [
+            'admission_no' => '0001', 'phone' => '0754123456', 'amount' => 100000, 'method' => 'NMB Bank',
+            'reference' => 'NMB-100', 'payment_date' => now()->toDateString(),
+        ], ['X-API-Key' => $this->apiKey])->assertCreated();
+        $this->assertCount(2, $this->texts());
+    }
+
     public function test_a_treasurer_gets_the_alert_when_the_bank_has_nobody_with_a_phone(): void
     {
         $this->settings(['accountant_alert' => true, 'language' => 'en']);
@@ -284,7 +320,12 @@ class FeeSmsTest extends TestCase
         $this->post(route('sms.automatic.save'), [
             'not_accepted' => '1', 'accountant_alert' => '1', 'receipt' => '1',
             'language' => 'sw', 'reminder_days' => 3, 'signature' => 'Kitungwa Sec', 'sender_id' => 'KASS',
+            'payment_numbers' => "0682 662 122 Brown Bukuku (Mkuu wa shule)",
         ])->assertRedirect(route('sms.automatic'));
+        $this->assertSame([['phone' => '0682 662 122', 'name' => 'Brown Bukuku (Mkuu wa shule)']], ParentSms::settings($this->school->fresh())['payment_numbers']);
+        $this->get(route('sms.automatic'))->assertSee('0682 662 122 Brown Bukuku (Mkuu wa shule)', false);
+        $this->post(route('sms.automatic.save'), ['language' => 'sw', 'reminder_days' => 3, 'sender_id' => 'KASS', 'payment_numbers' => 'Brown 0682'])
+            ->assertSessionHasErrors('payment_numbers');
 
         $settings = ParentSms::settings($this->school->fresh());
         $this->assertTrue($settings['not_accepted']);
