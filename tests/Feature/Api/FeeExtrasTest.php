@@ -155,6 +155,46 @@ class FeeExtrasTest extends TestCase
             ->assertJsonPath('changes.shop', 'updated');
     }
 
+    public function test_the_people_told_of_new_bills_hear_of_bus_shop_and_pocket_money_once(): void
+    {
+        config(['services.beem.api_key' => 'test-key', 'services.beem.secret_key' => 'test-secret', 'services.beem.sender_id' => 'KASS']);
+        \Illuminate\Support\Facades\Http::fake(['apisms.beem.africa/*' => \Illuminate\Support\Facades\Http::response(['successful' => true, 'request_id' => 77, 'code' => 100, 'message' => 'Message Submitted Successfully'])]);
+        $texts = fn () => \Illuminate\Support\Facades\Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))->map(fn ($pair) => [
+            'to' => collect($pair[0]['recipients'])->pluck('dest_addr')->implode(','),
+            'message' => $pair[0]['message'],
+        ])->values()->all();
+        $settings = fn (bool $on) => $this->school->update(['sms_settings' => [
+            'extras_staff' => $on, 'form_one_staff' => false, 'form_one_roles' => ['treasurer'],
+            'form_one_numbers' => [['phone' => '0764 001 303', 'name' => 'Head of school']], 'language' => 'sw',
+        ]]);
+        $treasurer = User::factory()->create(['school_id' => $this->school->id, 'phone' => '0755 000 002', 'name' => 'Treasurer One']);
+        $treasurer->assignRole(Role::findOrCreate('treasurer', 'web'));
+
+        // Switched off: nobody is told.
+        $settings(false);
+        $this->choose($this->bus())->assertOk();
+        $this->assertSame([], $texts());
+
+        // On (the Form One staff alert itself may be off): the treasurer and the head of school, once.
+        $settings(true);
+        $this->choose($this->shop() + $this->bus() + ['uses_pocket' => true, 'pocket_amount' => 50000])->assertOk();
+        $this->assertSame([[
+            'to' => '255755000002,255764001303',
+            'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): basi TZS 136,000, duka TZS 75,000, pesa ya matumizi TZS 50,000. Jumla TZS 261,000.',
+        ]], $texts());
+
+        // The same choice sent again, or only something removed: nothing more.
+        $this->choose($this->shop() + $this->bus() + ['uses_pocket' => true, 'pocket_amount' => 50000])->assertOk();
+        $this->choose($this->bus() + ['uses_pocket' => true, 'pocket_amount' => 50000])->assertOk();
+        $this->assertCount(1, $texts());
+
+        // A change: "Bili imebadilishwa" with what the student has now.
+        $this->choose($this->bus('dodoma', 120000) + ['uses_pocket' => true, 'pocket_amount' => 50000])->assertOk();
+        $this->assertSame('Bili imebadilishwa kwenye tovuti: Asha Mussa (0001, Form 2): basi TZS 120,000, pesa ya matumizi TZS 50,000. Jumla TZS 170,000.', collect($texts())->last()['message']);
+        $this->assertCount(2, $texts());
+        $this->assertSame(4, \App\Models\SmsLog::withoutGlobalScope('school')->where('category', 'extras_staff')->count());   // one row per person
+    }
+
     public function test_the_phone_must_be_the_students(): void
     {
         $this->choose(['phone' => '0711000000'] + $this->bus())->assertStatus(422)->assertJsonPath('code', 'phone_mismatch');
