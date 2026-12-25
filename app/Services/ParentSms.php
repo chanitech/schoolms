@@ -24,7 +24,11 @@ use Illuminate\Support\Str;
  * reminders, an alert to the bank's accountant when a parent records a
  * payment on the school website, and, when the school admits a Form One
  * registration, one SMS to the parent and one to the staff roles chosen
- * (for example the second master or the registrar). Fee balances are sent by hand from
+ * (for example the second master or the registrar). Form One bills made on
+ * the school website text from here too (the website sends none): the
+ * parent when the bill is made, changed by the school or gets a message,
+ * and the staff roles and other numbers chosen for each new bill.
+ * Fee balances are sent by hand from
  * SMS → Fee Balances. Fee texts are kept to one SMS (160 characters), since
  * the school pays for each one.
  *
@@ -40,6 +44,12 @@ class ParentSms
         'fee_reminder'  => false,
         'not_accepted'  => false,
         'accountant_alert' => false,
+        'form_one_registered' => false, // a Form One bill made on the school website: the parent
+        'form_one_staff' => false,      // ...and the staff in form_one_roles and the people in form_one_numbers
+        'form_one_roles' => ['treasurer'],
+        'form_one_numbers' => [],       // [['phone' => '0764 001 303', 'name' => 'Head of school'], ...]: no staff account needed
+        'form_one_changed' => false,    // the school changed a Form One bill (first term / whole year): the parent
+        'form_one_message' => false,    // staff wrote a message on the website's Form One bill: the parent
         'admitted'      => false,  // a Form One registration admitted: the parent
         'admitted_staff' => false, // ...and the staff in admitted_roles
         'admitted_roles' => [],
@@ -82,6 +92,17 @@ class ParentSms
             'reason_call'  => 'Tafadhali wasiliana na mhasibu {phone}.',
             'reason_none'  => 'Tafadhali wasiliana na mhasibu wa shule.',
             'accountant_alert' => 'Malipo mapya ya tovuti: TZS {amount}, {student} ({adm}), {bank}, kumb. {reference}. Yahakiki kwenye ShulePRO.',
+            'form_one_registered' => 'Mpendwa mzazi, bili ya Kidato cha Kwanza ya {student} iko tayari. Jumla TZS {total}. {view} Asante. {school}',
+            'form_one_registered_short' => 'Mpendwa mzazi, bili ya Kidato cha Kwanza ya {student} iko tayari. Jumla TZS {total}. {view} {school}',
+            'form_one_view' => 'Tazama na ulipe: {link}',
+            'form_one_view_short' => 'Tazama: {link}',
+            'form_one_changed' => 'Mpendwa mzazi, bili ya Kidato cha Kwanza ya {student} imebadilishwa. Jumla mpya TZS {total}, salio TZS {balance}. {view} {school}',
+            'form_one_changed_short' => 'Mpendwa mzazi, bili ya {student} imebadilishwa. Jumla mpya TZS {total}, salio TZS {balance}. {view} {school}',
+            'form_one_message' => '{message} {view} {school}',
+            'form_one_message_view' => 'Bili: {link}',
+            'form_one_message_notice' => 'Mpendwa mzazi, tumekutumia ujumbe kuhusu bili ya Kidato cha Kwanza ya {student}. Tafadhali usome: {link} {school}',
+            'form_one_staff' => 'Usajili mpya wa Kidato cha Kwanza: {student} ({ref}), bili TZS {total}. Kidato cha Kwanza {year}: {count} wamesajiliwa.',
+            'form_one_staff_short' => 'Usajili mpya Kidato cha Kwanza: {student} ({ref}), TZS {total}. Waliosajiliwa {year}: {count}.',
             'admitted'     => 'Mpendwa mzazi, hongera! {student} amepokelewa rasmi {class}, namba ya usajili {adm}. Karibu sana {school}!',
             'admitted_short' => 'Hongera! {student} amepokelewa {class}, namba ya usajili {adm}. Karibu {school}!',
             'admitted_staff' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class} na {by}. Kidato cha Kwanza {year}: {admitted} kati ya {total} wamepokelewa.',
@@ -113,6 +134,17 @@ class ParentSms
             'reason_call'  => 'Kindly call the accountant on {phone}.',
             'reason_none'  => 'Kindly contact the school accountant.',
             'accountant_alert' => 'New website payment: TZS {amount}, {student} ({adm}), {bank}, ref. {reference}. Please verify it in ShulePRO.',
+            'form_one_registered' => 'Dear parent, the Form One bill for {student} is ready. Total TZS {total}. {view} Thank you. {school}',
+            'form_one_registered_short' => 'Dear parent, the Form One bill for {student} is ready. Total TZS {total}. {view} {school}',
+            'form_one_view' => 'View and pay at {link}',
+            'form_one_view_short' => 'View: {link}',
+            'form_one_changed' => 'Dear parent, the Form One bill for {student} has changed. New total TZS {total}, balance TZS {balance}. {view} {school}',
+            'form_one_changed_short' => 'Dear parent, the bill for {student} has changed. New total TZS {total}, balance TZS {balance}. {view} {school}',
+            'form_one_message' => '{message} {view} {school}',
+            'form_one_message_view' => 'Bill: {link}',
+            'form_one_message_notice' => 'Dear parent, we have sent you a message about the Form One bill for {student}. Kindly read it at {link} {school}',
+            'form_one_staff' => 'New Form One registration: {student} ({ref}), bill TZS {total}. Form One {year}: {count} registered.',
+            'form_one_staff_short' => 'New Form One registration: {student} ({ref}), TZS {total}. Registered for {year}: {count}.',
             'admitted'     => 'Dear parent, congratulations! {student} has been admitted to {class}, admission number {adm}. Welcome to {school}!',
             'admitted_short' => 'Congratulations! {student} is admitted to {class}, admission number {adm}. Welcome to {school}!',
             'admitted_staff' => 'New student: {student} ({adm}) admitted to {class} by {by}. Form One {year}: {admitted} of {total} admitted.',
@@ -188,6 +220,13 @@ class ParentSms
             'not_accepted' => self::render($t['not_accepted'], $common + ['amount' => '500,000', 'reference' => 'NMB7781234',
                 'reason' => self::render($t['reason'], ['note' => $settings['language'] === 'en' ? 'not found in the bank statement' : 'hayajaonekana benki'])]),
             'accountant_alert' => self::render($t['accountant_alert'], $common + ['amount' => '500,000', 'adm' => '0123', 'bank' => 'NMB Bank', 'reference' => 'NMB7781234']),
+            'form_one_registered' => self::formOnePreview($school, $settings, 'form_one_registered'),
+            'form_one_staff' => self::fit([
+                self::render($t['form_one_staff'], ['ref' => 'KASS-F1-2027-0042', 'total' => '1,705,000', 'year' => now()->addYear()->year, 'count' => 42] + $common),
+                self::render($t['form_one_staff_short'], ['ref' => 'KASS-F1-2027-0042', 'total' => '1,705,000', 'year' => now()->addYear()->year, 'count' => 42] + $common),
+            ]),
+            'form_one_changed' => self::formOnePreview($school, $settings, 'form_one_changed'),
+            'form_one_message' => self::formOnePreview($school, $settings, 'form_one_message'),
             'admitted'     => self::render($t['admitted'], ['class' => 'Form I A', 'adm' => 'KASS/2027/0001'] + $common),
             'cleared_parent' => self::fit([self::render($t['cleared'], ['year' => FirstTermClearance::year($school) ?? now()->year] + $common),
                 self::render($t['cleared_short'], ['year' => FirstTermClearance::year($school) ?? now()->year] + $common)]),
@@ -816,6 +855,202 @@ class ParentSms
     }
 
     /**
+     * Whether a Form One SMS to the parent can go out, for the website's
+     * answer: "queued" (sent right after the answer), "off" (switched off
+     * under SMS → Automatic SMS), "not_configured" or "no_phone".
+     */
+    public static function formOneState(School $school, Student $student, string $key): string
+    {
+        $student->loadMissing(['guardian' => fn ($q) => $q->withoutGlobalScopes()]);
+
+        return match (true) {
+            ! self::enabled($key, $school) => 'off',
+            ! app(SmsService::class)->isConfigured() => 'not_configured',
+            ! app(SmsService::class)->normalizePhone($student->guardian?->phone) => 'no_phone',
+            default => 'queued',
+        };
+    }
+
+    /**
+     * The website saved a new Form One bill: one SMS to the parent with the
+     * total and the website's "Find my bill" link, and one to the staff in
+     * the roles chosen and the other numbers listed. Each once per bill.
+     *
+     * @return array{parent:int, staff:int}
+     */
+    public function formOneRegistered(School $school, Student $student, ?string $link = null): array
+    {
+        $s = self::settings($school);
+        self::rememberFormOneLink($school, $link);
+
+        return $this->asSchool($school, function () use ($s, $school, $student, $link) {
+            $student->loadMissing(['guardian' => fn ($q) => $q->withoutGlobalScopes()]);
+            $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+            $totals = FeeAccount::summary($student)['totals'];
+            $sent = ['parent' => 0, 'staff' => 0];
+
+            $key = "form_one_registered:{$student->id}";
+            $guardian = $student->guardian;
+            if ($s['form_one_registered'] && $guardian?->phone && ! $this->alreadySent($key)) {
+                $sent['parent'] = $this->sms->sendSingle($guardian->phone, self::fit(self::formOneVariants($t, 'form_one_registered', [
+                    'total' => self::money($totals['billed']),
+                    'school' => self::signature($school, $s),
+                ], $student, $link)), 'form_one_registered', self::shortName($guardian), $key)['sent'];
+            }
+
+            $key = "form_one_staff:{$student->id}";
+            $recipients = $s['form_one_staff'] ? self::formOneStaff($school) : collect();
+            if ($recipients->isNotEmpty() && ! $this->alreadySent($key)) {
+                $year = $student->registration['intake_year'] ?? now()->year;
+                $vars = [
+                    'ref' => $student->form_one_reference,
+                    'total' => self::money($totals['billed']),
+                    'year' => $year,
+                    'count' => Student::withoutGlobalScope('admitted')->whereNotNull('form_one_reference')
+                        ->where('registration->intake_year', $year)->count(),
+                ];
+                $sent['staff'] = $this->sms->sendBulk($recipients->all(), self::fit([
+                    self::render($t['form_one_staff'], ['student' => self::shortName($student)] + $vars),
+                    self::render($t['form_one_staff_short'], ['student' => self::shortName($student)] + $vars),
+                    self::render($t['form_one_staff_short'], ['student' => trim($student->first_name)] + $vars),
+                ]), 'form_one_staff', $key)['sent'];
+            }
+
+            return $sent;
+        });
+    }
+
+    /** The school changed a Form One bill (first term only or the whole year): the new total and balance. */
+    public function formOneChanged(School $school, Student $student, ?string $link = null): int
+    {
+        $s = self::settings($school);
+        if (! $s['form_one_changed']) return 0;
+        self::rememberFormOneLink($school, $link);
+
+        return $this->asSchool($school, function () use ($s, $school, $student, $link) {
+            $student->loadMissing(['guardian' => fn ($q) => $q->withoutGlobalScopes()]);
+            if (! $student->guardian?->phone) return 0;
+            $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+            $totals = FeeAccount::summary($student)['totals'];
+
+            return $this->sms->sendSingle($student->guardian->phone, self::fit(self::formOneVariants($t, 'form_one_changed', [
+                'total' => self::money($totals['billed']),
+                'balance' => self::money($totals['balance']),
+                'school' => self::signature($school, $s),
+            ], $student, $link)), 'form_one_changed', self::shortName($student->guardian))['sent'];
+        });
+    }
+
+    /**
+     * Staff wrote a message to the parent on the website's Form One bill:
+     * the message itself when it fits in one SMS, else a short note to read
+     * it on the bill page (a long message is never cut).
+     */
+    public function formOneMessage(School $school, Student $student, string $message, ?string $link = null): int
+    {
+        $s = self::settings($school);
+        if (! $s['form_one_message']) return 0;
+        self::rememberFormOneLink($school, $link);
+
+        return $this->asSchool($school, function () use ($s, $school, $student, $message, $link) {
+            $student->loadMissing(['guardian' => fn ($q) => $q->withoutGlobalScopes()]);
+            if (! $student->guardian?->phone) return 0;
+            $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
+            $vars = ['message' => self::clean(preg_replace('/\s+/', ' ', $message)), 'school' => self::signature($school, $s)];
+
+            $fits = array_values(array_filter(
+                self::formOneVariants($t, 'form_one_message', $vars, $student, $link, ['form_one_message_view']),
+                fn ($text) => mb_strlen($text) <= self::SMS_LENGTH,
+            ));
+            $text = $fits[0] ?? self::fit(self::formOneVariants($t, 'form_one_message_notice', $vars, $student, $link, ['']));
+
+            return $this->sms->sendSingle($student->guardian->phone, $text, 'form_one_message', self::shortName($student->guardian))['sent'];
+        });
+    }
+
+    /**
+     * The people told of each new Form One bill: staff in the roles chosen
+     * (phone from their account or staff record) and the other numbers
+     * listed, each once.
+     *
+     * @return Collection<int, array{phone:string, name:string}>
+     */
+    public static function formOneStaff(School $school): Collection
+    {
+        $s = self::settings($school);
+        $sms = app(SmsService::class);
+        $others = collect((array) $s['form_one_numbers'])
+            ->map(fn ($p) => ['phone' => (string) ($p['phone'] ?? ''), 'name' => trim((string) ($p['name'] ?? ''))]);
+
+        $bound = app()->bound('currentSchool');
+        if (! $bound) app()->instance('currentSchool', $school);
+        try {
+            $staff = self::admissionStaff((array) $s['form_one_roles']);
+        } finally {
+            if (! $bound) app()->forgetInstance('currentSchool');
+        }
+
+        return $staff->concat($others)
+            ->filter(fn ($r) => $sms->normalizePhone($r['phone']))
+            ->unique(fn ($r) => $sms->normalizePhone($r['phone']))
+            ->values();
+    }
+
+    /**
+     * Texts from the longest to the shortest: the full name, then the first
+     * name; the link with https://, then without; the short wording last.
+     * $views names the template that carries the link (none for a notice,
+     * where {link} is in the text itself).
+     */
+    private static function formOneVariants(array $t, string $key, array $vars, Student $student, ?string $link, ?array $views = null): array
+    {
+        $views ??= ['form_one_view', 'form_one_view_short'];
+        $links = $link ? [$link, preg_replace('#^https?://#', '', $link)] : [''];
+        $templates = isset($t[$key.'_short']) ? [$key, $key.'_short'] : [$key];
+        $variants = [];
+
+        foreach ([self::shortName($student), trim((string) $student->first_name)] as $name) {
+            foreach ($templates as $i => $template) {
+                $view = $views[min($i, count($views) - 1)];
+                foreach ($links as $url) {
+                    $variants[] = self::render($t[$template], $vars + [
+                        'student' => $name,
+                        'link' => $url,
+                        'view' => $view !== '' && $url !== '' ? self::render($t[$view], ['link' => $url]) : '',
+                    ]);
+                }
+            }
+        }
+
+        return array_values(array_unique($variants));
+    }
+
+    /** The website's "Find my bill" link, kept for the previews on SMS → Automatic SMS. */
+    private static function rememberFormOneLink(School $school, ?string $link): void
+    {
+        if ($link) Cache::forever("form_one_find_url:{$school->id}", $link);
+    }
+
+    private static function formOnePreview(School $school, array $settings, string $key): string
+    {
+        $t = self::TEMPLATES[$settings['language']] ?? self::TEMPLATES['sw'];
+        $student = new Student(['first_name' => 'Neema', 'last_name' => 'Mushi']);
+        // The link the website last sent, else one on the school's website.
+        $site = rtrim(preg_replace('#^(?!https?://)#', 'https://', trim((string) $school->website) ?: 'school.ac.tz'), '/');
+        $link = Cache::get("form_one_find_url:{$school->id}", $site.'/form-one/find');
+        $vars = [
+            'total' => '1,705,000',
+            'balance' => '1,205,000',
+            'message' => $settings['language'] === 'en'
+                ? 'Dear parent, please bring the birth certificate on the reporting day.'
+                : 'Mpendwa mzazi, tafadhali leta cheti cha kuzaliwa siku ya kuripoti.',
+            'school' => self::signature($school, $settings),
+        ];
+
+        return self::fit(self::formOneVariants($t, $key, $vars, $student, $link, $key === 'form_one_message' ? ['form_one_message_view'] : null));
+    }
+
+    /**
      * Each student's whole fee balance (every bill, credits and debts from
      * earlier years included), for students who owe and have a guardian
      * phone. Used by SMS → Fee Balances to count and to send.
@@ -945,7 +1180,12 @@ class ParentSms
      */
     public static function afterResponse(callable $send): void
     {
-        app()->terminating(function () use ($send) {
+        // Once: an app that serves several requests (queue workers, tests)
+        // runs every terminating callback again at each request's end.
+        $done = false;
+        app()->terminating(function () use ($send, &$done) {
+            if ($done) return;
+            $done = true;
             try {
                 $send(app(self::class));
             } catch (\Throwable $e) {

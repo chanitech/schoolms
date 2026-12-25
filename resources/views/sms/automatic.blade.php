@@ -41,6 +41,10 @@
                         'fee_reminder' => ['fas fa-bell', 'Fee reminders', 'Each morning at 08:00, parents with an unpaid balance get a reminder before the due date and on the due date. Only bills with a due date are reminded: set it when you make or edit a class bill.'],
                         'not_accepted' => ['fas fa-times-circle', 'Payment not accepted', 'When the accountant flags a payment a parent recorded on the school website, the parent is told, with the reason you write when flagging it.'],
                         'accountant_alert' => ['fas fa-user-tie', 'New website payment → bank\'s accountant', 'When a parent records a payment on the school website, the accountant of that bank (Staff → Fees bank) gets an SMS to verify it. Their phone comes from their staff record. If that bank has nobody with a phone, one treasurer gets it.'],
+                        'form_one_registered' => ['fas fa-file-invoice', 'New Form One bill → parent', 'When a parent sends the joining form on the school website, they get one SMS with the bill total and the link to "Find my bill". Bills moved from the website\'s old records and later edits send nothing. The school website sends no SMS of its own: every Form One SMS is switched on here.'],
+                        'form_one_staff' => ['fas fa-user-plus', 'New Form One bill → staff', 'The staff in the roles ticked below and the other people listed (for example the head of school) get one SMS for each new bill, with how many have registered for the year so far. A staff member\'s phone comes from their account or staff record.'],
+                        'form_one_changed' => ['fas fa-exchange-alt', 'Form One bill changed by the school → parent', 'When the treasurer changes a bill between the first term only and the whole year on the school website, the parent gets the new total and balance. A parent who adds the second term themselves is not texted.'],
+                        'form_one_message' => ['fas fa-comment-dots', 'Message on a Form One bill → parent', 'When staff write a message to the parent on the school website\'s bill page, the parent gets it by SMS. A message longer than one SMS is not cut: the parent gets a short note to read it on the bill page. The preview uses a sample message.'],
                         'admitted'     => ['fas fa-user-check', 'Form One student admitted → parent', 'When the school admits a Form One registration (Students Management → Form One registrations → Admit), the parent gets the class and the admission number.'],
                         'admitted_staff' => ['fas fa-user-graduate', 'Form One student admitted → staff', 'The staff in the roles ticked below (for example the second master or the registrar) get one SMS per admission, with how many of the year\'s Form One are admitted so far. The person who admitted the student is not texted.'],
                         'cleared_parent' => ['fas fa-door-open', 'Student cleared to report → parent (once a year)', 'When a student\'s first-term fees and any old debt are paid (Students → Cleared to report), the parent gets one SMS at once that the student is welcome to report. Once per student per year: when the payment receipt already said so, nothing more is sent. Form One students get the admission SMS instead. Students cleared before it was switched on are texted too, right after it is switched on and while ShulePRO is in use, unless their receipt or admission SMS already told the parent.'],
@@ -90,6 +94,32 @@
                                                         Nobody in these roles has a phone on their staff record, so nobody is told yet.
                                                     @else
                                                         Told now: {{ $admissionStaff->pluck('name')->implode(', ') }}.
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+                                        @if($key === 'form_one_staff')
+                                            <div class="mt-2 small">
+                                                <div class="font-weight-bold mb-1">Roles to tell</div>
+                                                @forelse($roles as $role)
+                                                    <div class="custom-control custom-checkbox custom-control-inline">
+                                                        <input type="checkbox" class="custom-control-input" id="f1role-{{ $loop->index }}" name="form_one_roles[]" value="{{ $role }}"
+                                                               {{ in_array($role, (array) old('form_one_roles', (array) $settings['form_one_roles']), true) ? 'checked' : '' }} {{ $canEdit ? '' : 'disabled' }}>
+                                                        <label class="custom-control-label" for="f1role-{{ $loop->index }}">{{ $role }}</label>
+                                                    </div>
+                                                @empty
+                                                    <span class="text-muted">No staff roles yet.</span>
+                                                @endforelse
+                                                <label for="form_one_numbers" class="font-weight-bold mt-2 mb-1 d-block">Other people to tell <span class="font-weight-normal text-muted">(no ShulePRO account needed)</span></label>
+                                                <textarea name="form_one_numbers" id="form_one_numbers" rows="2" class="form-control form-control-sm @error('form_one_numbers') is-invalid @enderror"
+                                                          placeholder="0764 001 303 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('form_one_numbers', collect((array) $settings['form_one_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
+                                                @error('form_one_numbers')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                                <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10.</div>
+                                                <div class="text-muted mt-1">
+                                                    @if($formOneStaff->isEmpty())
+                                                        Nobody with a phone in these roles or in the list, so nobody is told yet.
+                                                    @else
+                                                        Told now: {{ $formOneStaff->map(fn ($p) => $p['name'] ?: $p['phone'])->implode(', ') }}.
                                                     @endif
                                                 </div>
                                             </div>

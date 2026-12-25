@@ -434,6 +434,120 @@ class FormOneRegistrationsTest extends TestCase
         ])->assertSessionHasErrors('admitted_roles.0');
     }
 
+    private function formOneSms(array $extra = []): void
+    {
+        $this->school->update(['sms_settings' => $extra + [
+            'form_one_registered' => true, 'form_one_staff' => true, 'form_one_changed' => true, 'form_one_message' => true,
+            'form_one_roles' => ['treasurer'], 'form_one_numbers' => [['phone' => '0764 001 303', 'name' => 'Head of school']],
+            'language' => 'sw', 'signature' => 'Kitungwa Adventist',
+        ]]);
+    }
+
+    public function test_a_new_website_bill_texts_the_parent_and_the_staff_chosen_once(): void
+    {
+        $this->formOneSms();
+        $this->staff('treasurer', [], ['phone' => '0755 000 002', 'name' => 'Treasurer One']);
+        $this->staff('treasurer', [], ['phone' => null]);                                   // no phone: not texted
+        $this->staff('Admin', [], ['phone' => '0754 000 001']);                              // role not ticked: not texted
+        $this->staff('treasurer', [], ['phone' => '+255 764 001 303', 'name' => 'Head']);    // also in the list: texted once
+
+        $find = 'https://kass.ac.tz/form-one/find';
+        $this->send($this->form(['notify' => true, 'find_url' => $find]))->assertCreated();
+
+        $texts = $this->texts();
+        $this->assertCount(2, $texts);
+        $this->assertSame('255754123456', $texts[0]['to']);
+        $this->assertSame('Mpendwa mzazi, bili ya Kidato cha Kwanza ya Neema Mwakalinga iko tayari. Jumla TZS 1,590,000. Tazama: https://kass.ac.tz/form-one/find Kitungwa Adventist', $texts[0]['message']);
+        $this->assertSame('255755000002,255764001303', $texts[1]['to']);
+        $this->assertSame('Usajili mpya wa Kidato cha Kwanza: Neema Mwakalinga (F1-2027-AB12CD), bili TZS 1,590,000. Kidato cha Kwanza 2027: 1 wamesajiliwa.', $texts[1]['message']);
+        foreach ($texts as $text) {
+            $this->assertLessThanOrEqual(160, mb_strlen($text['message']));
+        }
+
+        // Sent again (the parent edits the bill): nothing more.
+        $this->send($this->form(['notify' => true, 'find_url' => $find, 'pocket_amount' => 0]))->assertOk();
+        $this->assertCount(2, $this->texts());
+
+        // A bill moved from the website's old records (no "notify"): nothing.
+        $this->send($this->form(['reference' => 'F1-2027-OLD1', 'custodian' => ['phone' => '0688 000 111']]))->assertCreated();
+        $this->assertCount(2, $this->texts());
+
+        // Switched off: nothing, and nobody listed is told.
+        $this->formOneSms(['form_one_registered' => false, 'form_one_staff' => false]);
+        $this->send($this->form(['reference' => 'F1-2027-NEW2', 'notify' => true, 'custodian' => ['phone' => '0688 000 222']]))->assertCreated();
+        $this->assertCount(2, $this->texts());
+
+        $this->assertSame(1, SmsLog::withoutGlobalScope('school')->where('category', 'form_one_registered')->count());
+        $this->assertSame(2, SmsLog::withoutGlobalScope('school')->where('category', 'form_one_staff')->count());
+    }
+
+    public function test_a_plan_changed_by_the_school_and_a_message_text_the_parent(): void
+    {
+        $this->formOneSms();
+        $this->send($this->form(['bus' => null, 'shop' => null, 'pocket_amount' => null]))->assertCreated();
+        $plan = fn (array $data) => $this->postJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD/plan', $data, ['X-API-Key' => $this->apiKey]);
+        $message = fn (array $data, string $ref = 'F1-2027-AB12CD') => $this->postJson("/api/public/form-one/kitungwa/registrations/{$ref}/message", $data, ['X-API-Key' => $this->apiKey]);
+
+        // The parent adds the second term: no SMS.
+        $plan(['fee_plan' => 'annual'])->assertOk()->assertJsonPath('changed', true)->assertJsonPath('sms', null);
+        $this->assertSame([], $this->texts());
+
+        // The school changes it back: the parent gets the new total and balance.
+        $plan(['fee_plan' => 'term1', 'notify' => true, 'find_url' => 'https://kass.ac.tz/form-one/find'])
+            ->assertOk()->assertJsonPath('sms', 'queued');
+        $this->assertSame('Mpendwa mzazi, bili ya Neema Mwakalinga imebadilishwa. Jumla mpya TZS 1,380,000, salio TZS 1,380,000. Tazama: kass.ac.tz/form-one/find Kitungwa Adventist', collect($this->texts())->last()['message']);
+        // Nothing changed: nothing sent.
+        $plan(['fee_plan' => 'term1', 'notify' => true])->assertOk()->assertJsonPath('changed', false)->assertJsonPath('sms', null);
+        $this->assertCount(1, $this->texts());
+
+        // A short message is texted as it is.
+        $message(['message' => 'Tafadhali leta cheti cha kuzaliwa siku ya kuripoti.', 'find_url' => 'https://kass.ac.tz/form-one/find'])
+            ->assertOk()->assertJsonPath('sms', 'queued');
+        $this->assertSame('Tafadhali leta cheti cha kuzaliwa siku ya kuripoti. Bili: https://kass.ac.tz/form-one/find Kitungwa Adventist', collect($this->texts())->last()['message']);
+
+        // A long one is not cut: the parent is told to read it.
+        $message(['message' => str_repeat('Tafadhali soma maelezo haya yote kwa makini. ', 6), 'find_url' => 'https://kass.ac.tz/form-one/find'])->assertOk();
+        $this->assertSame('Mpendwa mzazi, tumekutumia ujumbe kuhusu bili ya Kidato cha Kwanza ya Neema Mwakalinga. Tafadhali usome: https://kass.ac.tz/form-one/find Kitungwa Adventist', collect($this->texts())->last()['message']);
+        $this->assertCount(3, $this->texts());
+
+        // Switched off: the website is told so, and nothing is sent.
+        $this->formOneSms(['form_one_changed' => false, 'form_one_message' => false]);
+        $plan(['fee_plan' => 'annual', 'notify' => true])->assertOk()->assertJsonPath('sms', 'off');
+        $message(['message' => 'Habari'])->assertOk()->assertJsonPath('sms', 'off');
+        $this->assertCount(3, $this->texts());
+
+        $message(['message' => 'Habari'], 'F1-2027-NONE')->assertNotFound()->assertJsonPath('code', 'not_found');
+        $this->postJson('/api/public/form-one/kitungwa/registrations/F1-2027-AB12CD/message', ['message' => 'Habari'])->assertUnauthorized();
+    }
+
+    public function test_the_school_chooses_who_is_told_of_new_form_one_bills(): void
+    {
+        $office = $this->staff('Admin', ['view students', 'send sms']);
+        $this->staff('treasurer', [], ['phone' => '0755 000 002', 'name' => 'Treasurer One']);
+        $save = fn (array $data) => $this->actingAs($office)->post(route('sms.automatic.save'), $data + ['language' => 'sw', 'reminder_days' => 3]);
+
+        $save(['form_one_registered' => '1', 'form_one_staff' => '1', 'form_one_roles' => ['treasurer'],
+            'form_one_numbers' => "0764 001 303 Brown Bukuku (Head of school)\r\n\r\n+255 713 000 999, Second master"])
+            ->assertRedirect(route('sms.automatic'));
+        $settings = ParentSms::settings($this->school->fresh());
+        $this->assertTrue($settings['form_one_registered']);
+        $this->assertSame(['treasurer'], $settings['form_one_roles']);
+        $this->assertSame([
+            ['phone' => '0764 001 303', 'name' => 'Brown Bukuku (Head of school)'],
+            ['phone' => '+255 713 000 999', 'name' => 'Second master'],
+        ], $settings['form_one_numbers']);
+
+        $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
+            ->assertSee('New Form One bill → staff')
+            ->assertSee('Told now: Treasurer One, Brown Bukuku (Head of school), Second master.', false)
+            ->assertSee("0764 001 303 Brown Bukuku (Head of school)\n+255 713 000 999 Second master", false);
+
+        $save(['form_one_numbers' => "Head of school 0764 001 303"])->assertSessionHasErrors('form_one_numbers');
+        $save(['form_one_numbers' => "12345 Someone"])->assertSessionHasErrors('form_one_numbers');
+        $save(['form_one_roles' => ['No Such Role']])->assertSessionHasErrors('form_one_roles.0');
+        $this->assertSame(['treasurer'], ParentSms::settings($this->school->fresh())['form_one_roles']);
+    }
+
     public function test_fee_reminders_leave_registrations_out(): void
     {
         $this->school->update(['sms_settings' => ['fee_reminder' => true, 'reminder_days' => 3, 'language' => 'sw']]);

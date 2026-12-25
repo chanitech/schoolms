@@ -119,6 +119,11 @@ class FormOneController extends Controller
             'payments.*.payer_name' => 'nullable|string|max:120',
             'payments.*.payer_phone' => 'nullable|string|max:30',
             'pocket_sent' => 'nullable|integer|min:0|max:100000000',
+            // A bill the parent has just made (not one moved or edited): text the
+            // parent and the staff chosen under SMS → Automatic SMS, with the
+            // website's "Find my bill" link.
+            'notify' => 'nullable|boolean',
+            'find_url' => 'nullable|url|max:300',
         ]);
 
         if (! $request->has('pocket_amount')) {
@@ -159,6 +164,9 @@ class FormOneController extends Controller
         });
 
         $student = $result['student'];
+        if ($result['created'] && ! empty($data['notify']) && empty($data['payments'])) {
+            ParentSms::afterResponse(fn (ParentSms $sms) => $sms->formOneRegistered($school, $student->fresh(), $data['find_url'] ?? null));
+        }
         Log::info('Website Form One registration saved', [
             'school' => $schoolSlug,
             'reference' => $data['reference'],
@@ -261,7 +269,13 @@ class FormOneController extends Controller
     public function plan(Request $request, string $schoolSlug, string $reference): JsonResponse
     {
         $school = School::resolveBySlug($schoolSlug);
-        $plan = $request->validate(['fee_plan' => 'required|in:term1,annual'])['fee_plan'];
+        $data = $request->validate([
+            'fee_plan' => 'required|in:term1,annual',
+            // The school changed it (not the parent): the parent is texted the new total.
+            'notify' => 'nullable|boolean',
+            'find_url' => 'nullable|url|max:300',
+        ]);
+        $plan = $data['fee_plan'];
 
         $student = FormOneRegistrations::find($school, $reference);
         if (! $student) {
@@ -287,7 +301,42 @@ class FormOneController extends Controller
             ] + FormOneRegistrations::summary($student->fresh()), 422);
         }
 
-        return response()->json(['changed' => $result['added'] + $result['removed'] > 0] + FormOneRegistrations::summary($student->fresh()));
+        $changed = $result['added'] + $result['removed'] > 0;
+        $sms = null;
+        if ($changed && ! empty($data['notify'])) {
+            $sms = ParentSms::formOneState($school, $student, 'form_one_changed');
+            if ($sms === 'queued') {
+                ParentSms::afterResponse(fn (ParentSms $texts) => $texts->formOneChanged($school, $student->fresh(), $data['find_url'] ?? null));
+            }
+        }
+
+        return response()->json(['changed' => $changed, 'sms' => $sms] + FormOneRegistrations::summary($student->fresh()));
+    }
+
+    /**
+     * Staff wrote a message to the parent on the website's bill page: the
+     * parent gets it by SMS when "Message on a Form One bill" is switched on.
+     * The answer says whether it goes out ("queued") or why not.
+     */
+    public function message(Request $request, string $schoolSlug, string $reference): JsonResponse
+    {
+        $school = School::resolveBySlug($schoolSlug);
+        $data = $request->validate([
+            'message' => 'required|string|max:1000',
+            'find_url' => 'nullable|url|max:300',
+        ]);
+
+        $student = FormOneRegistrations::find($school, $reference);
+        if (! $student) {
+            return $this->missing($school, $reference);
+        }
+
+        $sms = ParentSms::formOneState($school, $student, 'form_one_message');
+        if ($sms === 'queued') {
+            ParentSms::afterResponse(fn (ParentSms $texts) => $texts->formOneMessage($school, $student, $data['message'], $data['find_url'] ?? null));
+        }
+
+        return response()->json(['sms' => $sms]);
     }
 
     /**

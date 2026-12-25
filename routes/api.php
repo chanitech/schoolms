@@ -37,7 +37,8 @@ Route::middleware('api.key')->group(function () {
         ->middleware('throttle:3000,1');
 
     // Form One bills from the school website (App\Services\FormOneRegistrations):
-    // the joining form, the bill page, parents' payments and the fee plan.
+    // the joining form, the bill page, parents' payments, the fee plan and
+    // staff messages to the parent (texted from here: the website sends no SMS).
     Route::prefix('/public/form-one/{schoolSlug}')->group(function () {
         Route::get('/fees', [\App\Http\Controllers\Api\FormOneController::class, 'fees'])->middleware('throttle:3000,1');
         Route::post('/registrations', [\App\Http\Controllers\Api\FormOneController::class, 'save'])->middleware('throttle:1200,1');
@@ -45,6 +46,7 @@ Route::middleware('api.key')->group(function () {
         Route::delete('/registrations/{reference}', [\App\Http\Controllers\Api\FormOneController::class, 'destroy'])->middleware('throttle:300,1');
         Route::post('/registrations/{reference}/payments', [\App\Http\Controllers\Api\FormOneController::class, 'storePayment'])->middleware('throttle:1200,1');
         Route::post('/registrations/{reference}/plan', [\App\Http\Controllers\Api\FormOneController::class, 'plan'])->middleware('throttle:1200,1');
+        Route::post('/registrations/{reference}/message', [\App\Http\Controllers\Api\FormOneController::class, 'message'])->middleware('throttle:300,1');
     });
 
     // Fingerprint relay ingestion. The outer api.key check is defense-in-depth;
