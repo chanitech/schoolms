@@ -123,6 +123,11 @@ class ParentSms
             'extras_parent_short' => 'Mpendwa mzazi, bili ya {year} ya {student} iko tayari. Jumla TZS {total}. {view} Asante. {school}',
             'extras_parent_changed' => 'Mpendwa mzazi, bili ya {year} ya {student} imebadilishwa: {items}. Jumla TZS {total}. {view} Asante. {school}',
             'extras_parent_changed_short' => 'Mpendwa mzazi, bili ya {year} ya {student} imebadilishwa. Jumla mpya TZS {total}. {view} Asante. {school}',
+            // When the whole list does not fit: the credit (or debt) from the year before is still named.
+            'extras_parent_note' => 'Mpendwa mzazi, bili ya {year} ya {student} iko tayari. {note} Jumla TZS {total}. {view} Asante. {school}',
+            'extras_parent_changed_note' => 'Mpendwa mzazi, bili ya {year} ya {student} imebadilishwa. {note} Jumla mpya TZS {total}. {view} Asante. {school}',
+            'extras_note_credit' => 'Ziada ya {from} TZS {amount} imekatwa.',
+            'extras_note_debt' => 'Deni la {from} TZS {amount} limeongezwa.',
             'admitted'     => 'Mpendwa mzazi, hongera! {student} amepokelewa rasmi {class}, namba ya usajili {adm}. Karibu sana {school}!',
             'admitted_short' => 'Hongera! {student} amepokelewa {class}, namba ya usajili {adm}. Karibu {school}!',
             'admitted_staff' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class} na {by}. Kidato cha Kwanza {year}: {admitted} kati ya {total} wamepokelewa.',
@@ -182,6 +187,10 @@ class ParentSms
             'extras_parent_short' => 'Dear parent, the {year} bill for {student} is ready. Total TZS {total}. {view} Thank you. {school}',
             'extras_parent_changed' => 'Dear parent, the {year} bill for {student} has changed: {items}. Total TZS {total}. {view} Thank you. {school}',
             'extras_parent_changed_short' => 'Dear parent, the {year} bill for {student} has changed. New total TZS {total}. {view} Thank you. {school}',
+            'extras_parent_note' => 'Dear parent, the {year} bill for {student} is ready. {note} Total TZS {total}. {view} Thank you. {school}',
+            'extras_parent_changed_note' => 'Dear parent, the {year} bill for {student} has changed. {note} New total TZS {total}. {view} Thank you. {school}',
+            'extras_note_credit' => 'Your {from} credit of TZS {amount} is deducted.',
+            'extras_note_debt' => 'The {from} balance of TZS {amount} is added.',
             'admitted'     => 'Dear parent, congratulations! {student} has been admitted to {class}, admission number {adm}. Welcome to {school}!',
             'admitted_short' => 'Congratulations! {student} is admitted to {class}, admission number {adm}. Welcome to {school}!',
             'admitted_staff' => 'New student: {student} ({adm}) admitted to {class} by {by}. Form One {year}: {admitted} of {total} admitted.',
@@ -1087,10 +1096,24 @@ class ParentSms
         $vars += self::extrasItems($t, $amounts, (int) $vars['year']);
         $withoutThanks = fn (string $text) => str_replace([' Asante.', ' Thank you.'], '', $text);
 
-        // The items are kept longest: the link loses https://, then "Thank you"
-        // goes, then the surname, and only then the list of items.
+        // A credit from the year before (or a debt) is named even when the list does not fit.
+        $note = null;
+        foreach (['credit', 'debt'] as $part) {
+            if (isset($amounts[$part])) {
+                $note = self::render($t['extras_note_'.$part], ['amount' => self::money(abs($amounts[$part])), 'from' => (int) $vars['year'] - 1]);
+            }
+        }
+
+        // The items are kept longest: the link loses https://, then the
+        // surname goes, then "Thank you", and only then the list of items;
+        // then the credit or debt line, and last the total alone.
         $variants = [];
-        foreach ([$t[$template.'_short'] === $t[$template] ? null : $t[$template], $t[$template.'_short']] as $text) {
+        $noteText = $note ? str_replace('{note}', $note, $t[$template.'_note']) : null;
+        foreach ([
+            $t[$template.'_short'] === $t[$template] ? null : $t[$template],
+            $noteText,
+            $t[$template.'_short'],
+        ] as $text) {
             if ($text === null) continue;
             foreach ([$text, $withoutThanks($text)] as $wording) {
                 foreach ([$vars['student'], $vars['first']] as $name) {
@@ -1098,6 +1121,12 @@ class ParentSms
                         $view = $url ? self::render($t['form_one_view_short'], ['link' => $url]) : '';
                         $variants[] = self::render($wording, ['view' => $view, 'student' => $name] + $vars);
                     }
+                }
+            }
+            // The credit or debt matters more than the link (the parent was just on the website).
+            if ($text === $noteText && $link) {
+                foreach ([$vars['student'], $vars['first']] as $name) {
+                    $variants[] = self::render($withoutThanks($text), ['view' => '', 'student' => $name] + $vars);
                 }
             }
         }
