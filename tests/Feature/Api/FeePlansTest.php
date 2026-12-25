@@ -54,7 +54,7 @@ class FeePlansTest extends TestCase
 
         $this->school = School::create(['name' => 'Kitungwa', 'slug' => 'kitungwa', 'subscription_status' => 'active', 'plan' => 'pro',
             'sms_settings' => ['extras_parent' => true, 'extras_staff' => true, 'form_one_roles' => [],
-                'form_one_numbers' => [['phone' => '0682 662 122', 'name' => 'Brown Bukuku']], 'language' => 'sw', 'signature' => 'Kitungwa Adventist']]);
+                'form_one_numbers' => [['phone' => '0764 001 303', 'name' => 'Brown Bukuku']], 'language' => 'sw', 'signature' => 'Kitungwa Adventist']]);
         config(['tenancy.default_school_id' => $this->school->id]);
         $this->y2027 = AcademicSession::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => '2027', 'start_date' => '2027-01-11', 'end_date' => '2027-12-03', 'is_current' => true]);
         $this->class = SchoolClass::withoutGlobalScope('school')->create([
@@ -123,7 +123,7 @@ class FeePlansTest extends TestCase
         $this->assertSame([$this->term1->id], $this->billIds());
         $this->assertSame([
             ['to' => '255754123456', 'message' => 'Mpendwa mzazi, bili ya 2027 ya Asha Mussa iko tayari. Jumla TZS 1,326,000. Tazama: https://kass.ac.tz/fees Asante. Kitungwa Adventist'],
-            ['to' => '255682662122', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000. Jumla TZS 1,326,000.'],
+            ['to' => '255764001303', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000. Jumla TZS 1,326,000.'],
         ], $this->texts());
 
         // A second-term bill the school makes now skips her.
@@ -219,7 +219,7 @@ class FeePlansTest extends TestCase
         $this->assertSame([
             // The parent is told the credit was deducted, even when the whole list does not fit.
             ['to' => '255754123456', 'message' => 'Mpendwa mzazi, bili ya 2027 ya Asha iko tayari. Ziada ya 2026 TZS 200,000 imekatwa. Jumla TZS 1,126,000. Tazama: kass.ac.tz/fees Asante. Kitungwa Adventist'],
-            ['to' => '255682662122', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, ziada ya 2026 -TZS 200,000. Jumla TZS 1,126,000.'],
+            ['to' => '255764001303', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, ziada ya 2026 -TZS 200,000. Jumla TZS 1,126,000.'],
         ], $this->texts());
 
     }

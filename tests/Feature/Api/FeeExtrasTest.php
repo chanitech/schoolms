@@ -205,7 +205,7 @@ class FeeExtrasTest extends TestCase
         ])->values()->all();
         $this->school->update(['sms_settings' => [
             'extras_parent' => true, 'extras_staff' => true, 'form_one_roles' => [],
-            'form_one_numbers' => [['phone' => '0682 662 122', 'name' => 'Brown Bukuku']],
+            'form_one_numbers' => [['phone' => '0764 001 303', 'name' => 'Brown Bukuku']],
             'language' => 'sw', 'signature' => 'Kitungwa Adventist',
         ]]);
         // The parent opened the account with the sheet's number, not the guardian's.
@@ -215,7 +215,7 @@ class FeeExtrasTest extends TestCase
         $this->choose($this->shop() + $this->bus() + ['phone' => '0688111222'] + $view)->assertOk();
         $this->assertSame([
             ['to' => '255688111222', 'message' => 'Mpendwa mzazi, bili ya 2027 ya Asha Mussa iko tayari: basi TZS 136,000, duka TZS 75,000. Jumla TZS 211,000. Tazama: kass.ac.tz/fees Asante. Kitungwa Adventist'],
-            ['to' => '255682662122', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): basi TZS 136,000, duka TZS 75,000. Jumla TZS 211,000.'],
+            ['to' => '255764001303', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): basi TZS 136,000, duka TZS 75,000. Jumla TZS 211,000.'],
         ], $texts());
 
         // Pocket money added: the bill "imebadilishwa", shortened to one SMS, to the guardian's number this time.
@@ -234,7 +234,7 @@ class FeeExtrasTest extends TestCase
         $this->school->update(['sms_settings' => ['extras_parent' => false] + $this->school->sms_settings]);
         $this->choose($this->bus('dodoma', 120000) + $view)->assertOk();
         $this->assertCount(5, $texts());
-        $this->assertSame('255682662122', $texts()[4]['to']);
+        $this->assertSame('255764001303', $texts()[4]['to']);
 
         // An older website (no link, no pocket money answer, so the pocket bill stays): the text goes without the link.
         $this->school->update(['sms_settings' => ['extras_parent' => true] + $this->school->sms_settings]);
