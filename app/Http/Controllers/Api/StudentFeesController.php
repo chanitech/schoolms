@@ -8,6 +8,7 @@ use App\Models\School;
 use App\Models\Student;
 use App\Services\FeeAccount;
 use App\Services\FeeExtras;
+use App\Services\FeePlans;
 use App\Services\ParentSms;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -80,6 +81,8 @@ class StudentFeesController extends Controller
         $data = $request->validate([
             'admission_no' => 'required|string|max:50',
             'phone' => 'required|string|max:30',
+            // The year of the website's fees pages: the answer then carries the fee plan.
+            'year' => 'nullable|integer|min:2020|max:2100',
         ]);
 
         $student = $this->student($school, $data['admission_no']);
@@ -88,7 +91,8 @@ class StudentFeesController extends Controller
         }
 
         return $this->phoneProblem($student, $data['phone'])
-            ?? response()->json(FeeAccount::summary($student) + ['pocket' => \App\Services\PocketMoney::summary($student)]);
+            ?? response()->json(FeeAccount::summary($student) + ['pocket' => \App\Services\PocketMoney::summary($student)]
+                + (isset($data['year']) ? ['fee_plan' => FeePlans::summary($student, (int) $data['year'])] : []));
     }
 
     public function storePayment(Request $request, string $schoolSlug): JsonResponse
@@ -180,6 +184,12 @@ class StudentFeesController extends Controller
             'pocket_amount' => 'nullable|required_if:uses_pocket,true,1|integer|min:1000|max:5000000',
             // The website's fees page, for the parent's SMS (left out by older websites).
             'view_url' => 'nullable|url|max:200',
+            // First term only or the whole year (FeePlans); left out by older websites.
+            'fee_plan' => 'nullable|in:term1,annual',
+            // The school's fee notice, for the SMS while the year has no class bills yet.
+            'notice_fees' => 'nullable|array',
+            'notice_fees.term1' => 'nullable|integer|min:0|max:100000000',
+            'notice_fees.term2' => 'nullable|integer|min:0|max:100000000',
         ]);
         $bus = $request->boolean('uses_bus') ? $request->validate([
             'bus' => 'required|array',
@@ -208,12 +218,23 @@ class StudentFeesController extends Controller
         }
 
         $year = (int) $data['year'];
+        $plan = $data['fee_plan'] ?? null;
+        if ($plan === FeePlans::TERM1 && ! FeePlans::canChooseTerm1($student, $year)) {
+            return response()->json([
+                'code' => 'already_paid',
+                'locked' => ['second_term'],
+                'message' => 'Money has been put on the second term\'s fees already: the school changes it.',
+            ], 422);
+        }
         $result = FeeExtras::set($student, $year, [
             'bus' => FeeExtras::busBill($year, $bus),
             'shop' => FeeExtras::shopBill($year, $items),
         ]);
         if ($result['ok'] && array_key_exists('uses_pocket', $data) && $data['uses_pocket'] !== null) {
             $result['changes']['pocket'] = FeeExtras::setPocket($student, $year, $request->boolean('uses_pocket') ? (int) $data['pocket_amount'] : null);
+        }
+        if ($result['ok'] && $plan) {
+            $result['changes']['fee_plan'] = FeePlans::set($student, $year, $plan)['change'];
         }
         if (! $result['ok']) {
             return response()->json([
@@ -230,8 +251,10 @@ class StudentFeesController extends Controller
         ]);
         // The parent and the people told of new Form One bills hear of it (SMS → Automatic SMS).
         $changes = $result['changes'];
-        ParentSms::afterResponse(fn (ParentSms $sms) => $sms->extrasChosen($school, $student, $year, $changes, $data['phone'], $data['view_url'] ?? null));
+        $notice = array_map('intval', array_filter((array) ($data['notice_fees'] ?? []), fn ($v) => $v !== null));
+        ParentSms::afterResponse(fn (ParentSms $sms) => $sms->extrasChosen($school, $student, $year, $changes, $data['phone'], $data['view_url'] ?? null, $notice));
 
-        return response()->json(['changes' => $result['changes']] + FeeAccount::summary($student) + ['pocket' => \App\Services\PocketMoney::summary($student)]);
+        return response()->json(['changes' => $result['changes']] + FeeAccount::summary($student)
+            + ['pocket' => \App\Services\PocketMoney::summary($student), 'fee_plan' => FeePlans::summary($student, $year)]);
     }
 }

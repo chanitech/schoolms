@@ -108,19 +108,19 @@ class ParentSms
             'form_one_staff_short' => 'Usajili mpya Kidato cha Kwanza: {student} ({ref}), TZS {total}. Waliosajiliwa {year}: {count}.',
             'extras_staff' => 'Bili mpya kutoka tovuti: {student} ({adm}, {class}): {items}. Jumla TZS {total}.',
             'extras_staff_short' => 'Bili mpya: {student} ({adm}): {items}.',
+            'extras_staff_tiny' => 'Bili mpya kutoka tovuti: {student} ({adm}, {class}). Jumla TZS {total}.',
             'extras_staff_changed' => 'Bili imebadilishwa kwenye tovuti: {student} ({adm}, {class}): {items}. Jumla TZS {total}.',
             'extras_staff_changed_short' => 'Bili imebadilishwa: {student} ({adm}): {items}.',
+            'extras_staff_changed_tiny' => 'Bili imebadilishwa kwenye tovuti: {student} ({adm}, {class}). Jumla TZS {total}.',
+            'extras_fees_term1' => 'ada muhula wa kwanza TZS {amount}',
+            'extras_fees_annual' => 'ada mwaka mzima TZS {amount}',
             'extras_bus' => 'basi TZS {amount}',
             'extras_shop' => 'duka TZS {amount}',
             'extras_pocket' => 'pesa ya matumizi TZS {amount}',
-            'extras_parent' => 'Mpendwa mzazi, bili ya {student} iko tayari: {items}. Jumla TZS {total}. {view} Asante. {school}',
-            'extras_parent_short' => 'Mpendwa mzazi, bili ya {what} ya {student} iko tayari. Jumla TZS {total}. {view} {school}',
-            'extras_parent_changed' => 'Mpendwa mzazi, bili ya {student} imebadilishwa: {items}. Jumla TZS {total}. {view} Asante. {school}',
-            'extras_parent_changed_short' => 'Mpendwa mzazi, bili ya {what} ya {student} imebadilishwa. Jumla TZS {total}. {view} {school}',
-            'extras_what_bus' => 'basi',
-            'extras_what_shop' => 'duka',
-            'extras_what_pocket' => 'pesa ya matumizi',
-            'extras_and' => 'na',
+            'extras_parent' => 'Mpendwa mzazi, bili ya {year} ya {student} iko tayari: {items}. Jumla TZS {total}. {view} Asante. {school}',
+            'extras_parent_short' => 'Mpendwa mzazi, bili ya {year} ya {student} iko tayari. Jumla TZS {total}. {view} Asante. {school}',
+            'extras_parent_changed' => 'Mpendwa mzazi, bili ya {year} ya {student} imebadilishwa: {items}. Jumla TZS {total}. {view} Asante. {school}',
+            'extras_parent_changed_short' => 'Mpendwa mzazi, bili ya {year} ya {student} imebadilishwa. Jumla mpya TZS {total}. {view} Asante. {school}',
             'admitted'     => 'Mpendwa mzazi, hongera! {student} amepokelewa rasmi {class}, namba ya usajili {adm}. Karibu sana {school}!',
             'admitted_short' => 'Hongera! {student} amepokelewa {class}, namba ya usajili {adm}. Karibu {school}!',
             'admitted_staff' => 'Mwanafunzi mpya: {student} ({adm}) amepokelewa {class} na {by}. Kidato cha Kwanza {year}: {admitted} kati ya {total} wamepokelewa.',
@@ -165,19 +165,19 @@ class ParentSms
             'form_one_staff_short' => 'New Form One registration: {student} ({ref}), TZS {total}. Registered for {year}: {count}.',
             'extras_staff' => 'New bill from the website: {student} ({adm}, {class}): {items}. Total TZS {total}.',
             'extras_staff_short' => 'New bill: {student} ({adm}): {items}.',
+            'extras_staff_tiny' => 'New bill from the website: {student} ({adm}, {class}). Total TZS {total}.',
             'extras_staff_changed' => 'Bill changed on the website: {student} ({adm}, {class}): {items}. Total TZS {total}.',
             'extras_staff_changed_short' => 'Bill changed: {student} ({adm}): {items}.',
+            'extras_staff_changed_tiny' => 'Bill changed on the website: {student} ({adm}, {class}). Total TZS {total}.',
+            'extras_fees_term1' => 'fees first term TZS {amount}',
+            'extras_fees_annual' => 'fees whole year TZS {amount}',
             'extras_bus' => 'bus TZS {amount}',
             'extras_shop' => 'shop TZS {amount}',
             'extras_pocket' => 'pocket money TZS {amount}',
-            'extras_parent' => 'Dear parent, the bill for {student} is ready: {items}. Total TZS {total}. {view} Thank you. {school}',
-            'extras_parent_short' => 'Dear parent, the {what} bill for {student} is ready. Total TZS {total}. {view} {school}',
-            'extras_parent_changed' => 'Dear parent, the bill for {student} has changed: {items}. Total TZS {total}. {view} Thank you. {school}',
-            'extras_parent_changed_short' => 'Dear parent, the {what} bill for {student} has changed. Total TZS {total}. {view} {school}',
-            'extras_what_bus' => 'bus',
-            'extras_what_shop' => 'shop',
-            'extras_what_pocket' => 'pocket money',
-            'extras_and' => 'and',
+            'extras_parent' => 'Dear parent, the {year} bill for {student} is ready: {items}. Total TZS {total}. {view} Thank you. {school}',
+            'extras_parent_short' => 'Dear parent, the {year} bill for {student} is ready. Total TZS {total}. {view} Thank you. {school}',
+            'extras_parent_changed' => 'Dear parent, the {year} bill for {student} has changed: {items}. Total TZS {total}. {view} Thank you. {school}',
+            'extras_parent_changed_short' => 'Dear parent, the {year} bill for {student} has changed. New total TZS {total}. {view} Thank you. {school}',
             'admitted'     => 'Dear parent, congratulations! {student} has been admitted to {class}, admission number {adm}. Welcome to {school}!',
             'admitted_short' => 'Congratulations! {student} is admitted to {class}, admission number {adm}. Welcome to {school}!',
             'admitted_staff' => 'New student: {student} ({adm}) admitted to {class} by {by}. Form One {year}: {admitted} of {total} admitted.',
@@ -258,10 +258,10 @@ class ParentSms
                 self::render($t['form_one_staff'], ['ref' => 'KASS-F1-2027-0042', 'total' => '1,705,000', 'year' => now()->addYear()->year, 'count' => 42] + $common),
                 self::render($t['form_one_staff_short'], ['ref' => 'KASS-F1-2027-0042', 'total' => '1,705,000', 'year' => now()->addYear()->year, 'count' => 42] + $common),
             ]),
-            'extras_staff' => self::extrasText($t, 'extras_staff', ['bus' => 136000, 'shop' => 75000, 'pocket' => 50000],
+            'extras_staff' => self::extrasText($t, 'extras_staff', ['fees_term1' => 1190000, 'bus' => 136000, 'shop' => 75000],
                 ['student' => 'Neema Kisaka', 'first' => 'Neema', 'adm' => '0231', 'class' => 'Form 2']),
-            'extras_parent' => self::extrasParentText($t, 'extras_parent', ['bus' => 136000, 'shop' => 75000, 'pocket' => 50000],
-                ['student' => 'Neema Kisaka', 'first' => 'Neema', 'school' => $sig], Cache::get(self::EXTRAS_LINK_CACHE.$school->id)),
+            'extras_parent' => self::extrasParentText($t, 'extras_parent', ['fees_term1' => 1190000, 'bus' => 136000, 'shop' => 75000],
+                ['student' => 'Neema Kisaka', 'first' => 'Neema', 'school' => $sig, 'year' => FirstTermClearance::year($school) ?? now()->year], Cache::get(self::EXTRAS_LINK_CACHE.$school->id)),
             'form_one_changed' => self::formOnePreview($school, $settings, 'form_one_changed'),
             'form_one_message' => self::formOnePreview($school, $settings, 'form_one_message'),
             'admitted'     => self::render($t['admitted'], ['class' => 'Form I A', 'adm' => 'KASS/2027/0001'] + $common),
@@ -964,108 +964,139 @@ class ParentSms
     }
 
     /**
-     * A continuing student's parent added or changed the school bus, school
-     * shop items or pocket money on the website: one SMS to the people told
-     * of new Form One bills (the roles ticked and the other people listed),
-     * with what the student has for the year now and the total. Nothing
-     * when only something was removed or nothing changed, and the same
-     * choice is never texted twice.
+     * A continuing student's parent filled the bill form on the website: the
+     * school fees (first term only or the whole year, FeePlans) and the
+     * school bus, shop items and pocket money. Like a Form One bill, the
+     * parent gets one SMS with what is on the bill and the total, and the
+     * people told of new Form One bills get one too. "Ready" the first time,
+     * "changed" after that; nothing when only something was removed or
+     * nothing changed, and the same bill is never texted twice.
      *
-     * @param  array<string, string>  $changes  FeeExtras' answer per category: created, updated, removed or unchanged
+     * @param  array<string, string>  $changes  per part: created, updated, removed or unchanged (fee_plan: set, changed or unchanged)
+     * @param  array{term1?: int, term2?: int}  $notice  the school's fee notice, used while the year has no class bills
      */
-    public function extrasChosen(School $school, Student $student, int $year, array $changes, ?string $phone = null, ?string $link = null): int
+    public function extrasChosen(School $school, Student $student, int $year, array $changes, ?string $phone = null, ?string $link = null, array $notice = []): int
     {
         $s = self::settings($school);
-        $made = array_filter($changes, fn ($change) => in_array($change, ['created', 'updated'], true));
+        $made = array_filter($changes, fn ($change, $part) => in_array($change, $part === 'fee_plan' ? ['set', 'changed'] : ['created', 'updated'], true), ARRAY_FILTER_USE_BOTH);
         if ((! $s['extras_staff'] && ! $s['extras_parent']) || ! $made) return 0;
         if ($link) Cache::put(self::EXTRAS_LINK_CACHE.$school->id, $link, now()->addDays(60));
 
-        return $this->asSchool($school, function () use ($s, $school, $student, $year, $made, $phone, $link) {
-            $amounts = [];
-            foreach ([...FeeExtras::CATEGORIES, FeeExtras::POCKET] as $category) {
-                $amount = StudentBill::withoutGlobalScope('school')
-                    ->where('student_id', $student->id)->where('category', $category)->get()
-                    ->filter(fn (StudentBill $b) => (int) ($b->details['year'] ?? 0) === $year)
-                    ->sum(fn (StudentBill $b) => (float) $b->total_amount);
-                if ($amount > 0) $amounts[$category] = $amount;
-            }
+        return $this->asSchool($school, function () use ($s, $school, $student, $year, $phone, $link, $notice) {
+            $amounts = self::billAmounts($student, $year, $notice);
             if (! $amounts) return 0;
 
             $student->loadMissing(['schoolClass', 'guardian' => fn ($q) => $q->withoutGlobalScopes()]);
             $t = self::TEMPLATES[$s['language']] ?? self::TEMPLATES['sw'];
-            $created = in_array('created', $made, true);
             $hash = md5(json_encode($amounts));
             $sent = 0;
 
             // The parent: on the number they opened the account with on the website, else the guardian's.
             $to = $this->sms->normalizePhone($phone) ? $phone : $student->guardian?->phone;
-            $key = "extras_parent:{$student->id}:{$year}:{$hash}";
-            if ($s['extras_parent'] && $to && ! $this->alreadySent($key)) {
-                $sent += $this->sms->sendSingle($to, self::extrasParentText($t, $created ? 'extras_parent' : 'extras_parent_changed', $amounts, [
+            $key = "extras_parent:{$student->id}:{$year}:";
+            if ($s['extras_parent'] && $to && ! $this->alreadySent($key.$hash)) {
+                $sent += $this->sms->sendSingle($to, self::extrasParentText($t, $this->sentBefore($key) ? 'extras_parent_changed' : 'extras_parent', $amounts, [
                     'student' => self::shortName($student),
                     'first' => trim((string) $student->first_name),
                     'school' => self::signature($school, $s),
-                ], $link), 'extras_parent', $student->guardian ? self::shortName($student->guardian) : null, $key)['sent'];
+                    'year' => $year,
+                ], $link), 'extras_parent', $student->guardian ? self::shortName($student->guardian) : null, $key.$hash)['sent'];
             }
 
             // The people told of new Form One bills.
             $recipients = $s['extras_staff'] ? self::formOneStaff($school) : collect();
-            $key = "extras_staff:{$student->id}:{$year}:{$hash}";
-            if ($recipients->isNotEmpty() && ! $this->alreadySent($key)) {
-                $sent += $this->sms->sendBulk($recipients->all(), self::extrasText($t, $created ? 'extras_staff' : 'extras_staff_changed', $amounts, [
+            $key = "extras_staff:{$student->id}:{$year}:";
+            if ($recipients->isNotEmpty() && ! $this->alreadySent($key.$hash)) {
+                $sent += $this->sms->sendBulk($recipients->all(), self::extrasText($t, $this->sentBefore($key) ? 'extras_staff_changed' : 'extras_staff', $amounts, [
                     'student' => self::shortName($student),
                     'first' => trim((string) $student->first_name),
                     'adm' => $student->admission_no,
                     'class' => $student->schoolClass?->name ?? '',
-                ]), 'extras_staff', $key)['sent'];
+                ]), 'extras_staff', $key.$hash)['sent'];
             }
 
             return $sent;
         });
     }
 
+    /**
+     * The student's bill for the year, as the parent chose it: the school
+     * fees (the first term only, or the whole year; the fee notice while the
+     * school has made no class bill of the year), then the bus, the shop and
+     * pocket money put on the account.
+     *
+     * @return array<string, float>  fees_term1 or fees_annual, bus, shop, pocket
+     */
+    private static function billAmounts(Student $student, int $year, array $notice): array
+    {
+        $amounts = [];
+        $plan = FeePlans::of($student, $year);
+        $fees = FeePlans::fees($student, $year)
+            ?? ($notice ? ['term1' => (float) ($notice['term1'] ?? 0), 'term2' => (float) ($notice['term2'] ?? 0)] : null);
+        if ($fees) {
+            $amount = $plan === FeePlans::TERM1 ? $fees['term1'] : $fees['term1'] + $fees['term2'];
+            if ($amount > 0) $amounts[$plan === FeePlans::TERM1 ? 'fees_term1' : 'fees_annual'] = $amount;
+        }
+        foreach ([...FeeExtras::CATEGORIES, FeeExtras::POCKET] as $category) {
+            $amount = StudentBill::withoutGlobalScope('school')
+                ->where('student_id', $student->id)->where('category', $category)->get()
+                ->filter(fn (StudentBill $b) => (int) ($b->details['year'] ?? 0) === $year)
+                ->sum(fn (StudentBill $b) => (float) $b->total_amount);
+            if ($amount > 0) $amounts[$category] = $amount;
+        }
+
+        return $amounts;
+    }
+
+    /** Whether an SMS of this kind was sent for the student's bill of the year before. */
+    private function sentBefore(string $keyPrefix): bool
+    {
+        return SmsLog::where('dedupe_key', 'like', $keyPrefix.'%')->where('status', 'sent')->exists();
+    }
+
     /** The website's fees page, as it last sent it, for the settings page's preview. */
     private const EXTRAS_LINK_CACHE = 'extras_view_url:';
 
-    /**
-     * The parent's text: the items and the total with the website's link,
-     * then without "Thank you", without the items, with the first name, and
-     * with the link without https://, until it fits in one SMS.
-     */
+    /** The parent's text, like the Form One parent's: the items, the total and the website's link, in one SMS. */
     private static function extrasParentText(array $t, string $template, array $amounts, array $vars, ?string $link): string
     {
         $items = collect($amounts)
-            ->map(fn ($amount, $category) => self::render($t['extras_'.$category], ['amount' => self::money($amount)]))
+            ->map(fn ($amount, $part) => self::render($t['extras_'.$part], ['amount' => self::money($amount)]))
             ->implode(', ');
-        $names = collect(array_keys($amounts))->map(fn ($category) => $t['extras_what_'.$category])->values();
-        $what = $names->count() > 1 ? $names->slice(0, -1)->implode(', ').' '.$t['extras_and'].' '.$names->last() : $names->first();
-        $vars += ['items' => $items, 'what' => $what, 'total' => self::money(array_sum($amounts))];
+        $vars += ['items' => $items, 'total' => self::money(array_sum($amounts))];
+        $withoutThanks = fn (string $text) => str_replace([' Asante.', ' Thank you.'], '', $text);
 
+        // The items are kept longest: the link loses https://, then "Thank you"
+        // goes, then the surname, and only then the list of items.
         $variants = [];
-        foreach ($link ? [$link, preg_replace('#^https?://#', '', $link)] : [null] as $url) {
-            $view = $url ? self::render($t['form_one_view_short'], ['link' => $url]) : '';
-            foreach ([$vars['student'], $vars['first']] as $name) {
-                $variants[] = self::render($t[$template], ['view' => $view, 'student' => $name] + $vars);
-                $variants[] = self::render(str_replace(' Asante.', '', str_replace(' Thank you.', '', $t[$template])), ['view' => $view, 'student' => $name] + $vars);
-                $variants[] = self::render($t[$template.'_short'], ['view' => $view, 'student' => $name] + $vars);
+        foreach ([$t[$template.'_short'] === $t[$template] ? null : $t[$template], $t[$template.'_short']] as $text) {
+            if ($text === null) continue;
+            foreach ([$text, $withoutThanks($text)] as $wording) {
+                foreach ([$vars['student'], $vars['first']] as $name) {
+                    foreach ($link ? [$link, preg_replace('#^https?://#', '', $link)] : [null] as $url) {
+                        $view = $url ? self::render($t['form_one_view_short'], ['link' => $url]) : '';
+                        $variants[] = self::render($wording, ['view' => $view, 'student' => $name] + $vars);
+                    }
+                }
             }
         }
 
         return self::fit($variants);
     }
 
-    /** The bus, shop and pocket money text, shortened until it fits in one SMS. */
+    /** The staff's text, shortened until it fits in one SMS. */
     private static function extrasText(array $t, string $template, array $amounts, array $vars): string
     {
         $items = collect($amounts)
-            ->map(fn ($amount, $category) => self::render($t['extras_'.$category], ['amount' => self::money($amount)]))
+            ->map(fn ($amount, $part) => self::render($t['extras_'.$part], ['amount' => self::money($amount)]))
             ->implode(', ');
         $vars += ['items' => $items, 'total' => self::money(array_sum($amounts))];
 
         return self::fit([
             self::render($t[$template], $vars),
             self::render($t[$template.'_short'], $vars),
-            self::render($t[$template.'_short'], ['student' => $vars['first']] + $vars),
+            self::render($t[$template.'_tiny'], $vars),
+            self::render($t[$template.'_tiny'], ['student' => $vars['first']] + $vars),
         ]);
     }
 

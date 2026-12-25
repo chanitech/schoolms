@@ -541,10 +541,10 @@ class FormOneRegistrationsTest extends TestCase
 
         $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
             ->assertSee('New Form One bill → staff')
-            ->assertSee('Bus, shop or pocket money chosen (Form Two and up) → staff')
-            ->assertSee('New bus, shop or pocket money bill (Form Two and up) → parent')
-            ->assertSee('Mpendwa mzazi, bili ya basi, duka na pesa ya matumizi ya Neema Kisaka iko tayari. Jumla TZS 261,000. Kitungwa Adventist Secondary School')   // one SMS
-            ->assertSee('Bili mpya kutoka tovuti: Neema Kisaka (0231, Form 2): basi TZS 136,000, duka TZS 75,000, pesa ya matumizi TZS 50,000. Jumla TZS 261,000.')
+            ->assertSee('New bill from the school website (Form Two and up) → staff')
+            ->assertSee('New bill from the school website (Form Two and up) → parent')
+            ->assertSee('Mpendwa mzazi, bili ya 2027 ya Neema Kisaka iko tayari. Jumla TZS 1,401,000. Asante. Kitungwa Adventist Secondary School')   // one SMS
+            ->assertSee('Bili mpya kutoka tovuti: Neema Kisaka (0231, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, duka TZS 75,000. Jumla TZS 1,401,000.')
             ->assertSee('Told now: Treasurer One, Brown Bukuku (Head of school), Second master.', false)
             ->assertSee("0764 001 303 Brown Bukuku (Head of school)\n+255 713 000 999 Second master", false);
 

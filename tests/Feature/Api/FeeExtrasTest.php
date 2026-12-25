@@ -214,15 +214,15 @@ class FeeExtrasTest extends TestCase
 
         $this->choose($this->shop() + $this->bus() + ['phone' => '0688111222'] + $view)->assertOk();
         $this->assertSame([
-            ['to' => '255688111222', 'message' => 'Mpendwa mzazi, bili ya Asha Mussa iko tayari: basi TZS 136,000, duka TZS 75,000. Jumla TZS 211,000. Tazama: https://kass.ac.tz/fees Asante. Kitungwa Adventist'],
+            ['to' => '255688111222', 'message' => 'Mpendwa mzazi, bili ya 2027 ya Asha Mussa iko tayari: basi TZS 136,000, duka TZS 75,000. Jumla TZS 211,000. Tazama: kass.ac.tz/fees Asante. Kitungwa Adventist'],
             ['to' => '255682662122', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): basi TZS 136,000, duka TZS 75,000. Jumla TZS 211,000.'],
         ], $texts());
 
-        // Pocket money added (a new pocket bill): shortened to one SMS, to the guardian's number this time.
+        // Pocket money added: the bill "imebadilishwa", shortened to one SMS, to the guardian's number this time.
         $this->choose($this->shop() + $this->bus() + ['uses_pocket' => true, 'pocket_amount' => 50000] + $view)->assertOk();
         $parent = $texts()[2];
         $this->assertSame('255754123456', $parent['to']);
-        $this->assertSame('Mpendwa mzazi, bili ya basi, duka na pesa ya matumizi ya Asha Mussa iko tayari. Jumla TZS 261,000. Tazama: https://kass.ac.tz/fees Kitungwa Adventist', $parent['message']);
+        $this->assertSame('Mpendwa mzazi, bili ya 2027 ya Asha Mussa imebadilishwa. Jumla mpya TZS 261,000. Tazama: https://kass.ac.tz/fees Asante. Kitungwa Adventist', $parent['message']);
         foreach ($texts() as $text) {
             $this->assertLessThanOrEqual(160, mb_strlen($text['message']));
         }
@@ -239,7 +239,7 @@ class FeeExtrasTest extends TestCase
         // An older website (no link, no pocket money answer, so the pocket bill stays): the text goes without the link.
         $this->school->update(['sms_settings' => ['extras_parent' => true] + $this->school->sms_settings]);
         $this->choose($this->bus())->assertOk();
-        $this->assertSame('Mpendwa mzazi, bili ya Asha Mussa imebadilishwa: basi TZS 136,000, pesa ya matumizi TZS 50,000. Jumla TZS 186,000. Asante. Kitungwa Adventist', $texts()[5]['message']);
+        $this->assertSame('Mpendwa mzazi, bili ya 2027 ya Asha Mussa imebadilishwa: basi TZS 136,000, pesa ya matumizi TZS 50,000. Jumla TZS 186,000. Asante. Kitungwa Adventist', $texts()[5]['message']);
     }
 
     public function test_the_phone_must_be_the_students(): void
