@@ -35,12 +35,25 @@ class FeeAccount
             ->get()
             ->sortBy(fn (StudentBill $b) => [
                 $b->carried_from_year ? 0 : 1,
+                // The fees before the bus, shop and pocket money; an older year's
+                // fees first, and a year's first term before its second, so a
+                // credit or a payment pays the first term before the second.
+                $b->category ? 1 : 0,
+                $b->category ? 0 : self::termOrder($b),
                 $b->due_date?->format('Y-m-d') ?? '9999-12-31',
                 // Payments go to the fees first, then the bus, then the shop.
                 FeeExtras::RANK[$b->category] ?? 0,
                 $b->id,
             ])
             ->values();
+    }
+
+    /** Year and term of a fee bill (20271 for the first term of 2027, 20272 for its second), for the order above. */
+    private static function termOrder(StudentBill $b): int
+    {
+        $year = ($b->bill ? FeePlans::yearOf($b->bill) : null) ?? ($b->due_date ? (int) $b->due_date->format('Y') : 9999);
+
+        return $year * 10 + ($b->bill && FeePlans::isSecondTerm($b->bill) ? 2 : 1);
     }
 
     public static function label(StudentBill $bill): string
@@ -209,6 +222,52 @@ class FeeAccount
 
             return round($used, 2);
         });
+    }
+
+    /**
+     * Give back credit that paid a bill now taken off the account (a
+     * second term the parent left off): it returns to the rows it came
+     * from (the credit brought forward, or a bill paid beyond what it
+     * asked), so useCredit() can use it again. Whatever finds no such row
+     * becomes a "Paid in advance" row, so the total balance stays right.
+     */
+    public static function returnCredit(Student $student, float $amount): void
+    {
+        $left = round($amount, 2);
+        if ($left <= 0) {
+            return;
+        }
+
+        $sources = self::bills($student)->sortBy(fn (StudentBill $b) => [$b->carried_from_year ? 0 : 1, -$b->id]);
+        foreach ($sources as $row) {
+            // Money received on the row that it no longer counts as paid: lent to other bills.
+            $received = (float) Payment::withoutGlobalScope('school')->where('student_bill_id', $row->id)
+                ->where(fn ($q) => $q->where('source', '!=', self::SOURCE_WEBSITE)->orWhereNull('source')->orWhere('applied', true))
+                ->sum('amount');
+            $lent = round($received - (float) $row->amount_paid, 2);
+            if ($lent <= 0) {
+                continue;
+            }
+            $part = min($lent, $left);
+            $row->amount_paid = round((float) $row->amount_paid + $part, 2);
+            self::refresh($row);
+            $left = round($left - $part, 2);
+            if ($left <= 0) {
+                return;
+            }
+        }
+
+        $row = StudentBill::withoutGlobalScope('school')->create([
+            'school_id' => $student->school_id,
+            'student_id' => $student->id,
+            'bill_id' => null,
+            'total_amount' => 0,
+            'amount_paid' => $left,
+            'balance' => -$left,
+            'status' => 'paid',
+            'notes' => 'Paid in advance',
+        ]);
+        self::refresh($row);
     }
 
     /**

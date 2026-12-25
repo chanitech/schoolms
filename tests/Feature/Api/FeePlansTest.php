@@ -5,12 +5,14 @@ namespace Tests\Feature\Api;
 use App\Models\AcademicSession;
 use App\Models\Bill;
 use App\Models\Guardian;
+use App\Models\Payment;
 use App\Models\School;
 use App\Models\SchoolClass;
 use App\Models\SmsLog;
 use App\Models\Student;
 use App\Models\StudentBill;
 use App\Models\User;
+use App\Services\FeeAccount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Permission;
@@ -148,8 +150,11 @@ class FeePlansTest extends TestCase
         $this->choose($this->bus() + ['fee_plan' => 'annual'])->assertOk()->assertJsonPath('changes.fee_plan', 'unchanged');
         $this->assertCount(4, $this->texts());
 
-        // Money on the second term: only the school can take it off.
-        StudentBill::withoutGlobalScope('school')->where('bill_id', $this->term2->id)->update(['amount_paid' => 100000, 'balance' => 1090000]);
+        // A payment on the second term: only the school can take it off.
+        $second = StudentBill::withoutGlobalScope('school')->where('bill_id', $this->term2->id)->first();
+        Payment::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'student_id' => $this->student->id,
+            'student_bill_id' => $second->id, 'amount' => 100000, 'payment_method' => 'cash', 'payment_date' => now(), 'status' => 'pending']);
+        $second->update(['amount_paid' => 100000, 'balance' => 1090000]);
         $this->choose($this->bus() + ['fee_plan' => 'term1'])->assertStatus(422)
             ->assertJsonPath('code', 'already_paid')->assertJsonPath('locked', ['second_term']);
         $this->assertSame([$this->term1->id, $this->term2->id, $exam->id], $this->billIds());
@@ -173,4 +178,57 @@ class FeePlansTest extends TestCase
         $this->choose([])->assertOk();
         $this->assertCount(2, $this->texts());
     }
+
+    private function paidOn(Bill $bill): float
+    {
+        return (float) StudentBill::withoutGlobalScope('school')->where('student_id', $this->student->id)->where('bill_id', $bill->id)->value('amount_paid');
+    }
+
+    private function credit(): StudentBill
+    {
+        return StudentBill::withoutGlobalScope('school')->where('student_id', $this->student->id)->where('carried_from_year', 2026)->first();
+    }
+
+    public function test_a_credit_from_2026_pays_the_first_term_then_the_second_and_comes_back_for_the_first_term_only(): void
+    {
+        // The second term falls due earlier: the credit still pays the first term first.
+        StudentBill::withoutGlobalScope('school')->where('bill_id', $this->term1->id)->update(['due_date' => '2027-03-01']);
+        StudentBill::withoutGlobalScope('school')->where('bill_id', $this->term2->id)->update(['due_date' => '2027-01-05']);
+        FeeAccount::setBroughtForward($this->student, 2026, -1300000);
+        FeeAccount::useCredit($this->student);
+        $this->assertSame([1190000.0, 110000.0], [$this->paidOn($this->term1), $this->paidOn($this->term2)]);
+
+        // First term only: the credit used on the second term is given back, not lost.
+        $this->choose(['fee_plan' => 'term1'])->assertOk()->assertJsonPath('fee_plan.plan', 'term1')
+            ->assertJsonPath('totals.balance', -110000);
+        $this->assertSame([$this->term1->id], $this->billIds());
+        $this->assertSame(-110000.0, (float) $this->credit()->balance);
+        $this->assertStringContainsString('ziada ya 2026 -TZS 1,300,000. Jumla TZS 0.', $this->texts()[1]['message']);
+
+        // The whole year again: the credit left pays the second term.
+        $this->choose(['fee_plan' => 'annual'])->assertOk()->assertJsonPath('totals.balance', 1080000);
+        $this->assertSame([110000.0, 0.0], [$this->paidOn($this->term2), (float) $this->credit()->balance]);
+    }
+
+    public function test_the_bill_sms_deducts_a_credit_from_2026(): void
+    {
+        FeeAccount::setBroughtForward($this->student, 2026, -200000);
+        FeeAccount::useCredit($this->student);
+
+        $this->choose($this->bus() + ['fee_plan' => 'term1'])->assertOk()->assertJsonPath('totals.balance', 1126000);
+        $this->assertSame([
+            ['to' => '255754123456', 'message' => 'Mpendwa mzazi, bili ya 2027 ya Asha Mussa iko tayari. Jumla TZS 1,126,000. Tazama: https://kass.ac.tz/fees Asante. Kitungwa Adventist'],
+            ['to' => '255682662122', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, ziada ya 2026 -TZS 200,000. Jumla TZS 1,126,000.'],
+        ], $this->texts());
+
+    }
+
+    public function test_the_bill_sms_adds_a_debt_from_2026(): void
+    {
+        FeeAccount::setBroughtForward($this->student, 2026, 378000);
+
+        $this->choose($this->bus() + ['fee_plan' => 'term1'])->assertOk()->assertJsonPath('totals.balance', 1704000);
+        $this->assertSame('Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, deni la 2026 TZS 378,000. Jumla TZS 1,704,000.', $this->texts()[1]['message']);
+    }
+
 }

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Bill;
+use App\Models\Payment;
 use App\Models\Student;
 use App\Models\StudentBill;
 use App\Models\StudentFeePlan;
@@ -115,7 +116,7 @@ class FeePlans
      */
     public static function canChooseTerm1(Student $student, int $year): bool
     {
-        return self::secondTermStudentBills($student, $year)->every(fn (StudentBill $b) => ! FeeExtras::locked($b));
+        return self::secondTermStudentBills($student, $year)->every(fn (StudentBill $b) => ! self::moneyOn($b));
     }
 
     /**
@@ -131,10 +132,13 @@ class FeePlans
             $second = self::secondTermStudentBills($student, $year);
 
             if ($plan === self::TERM1) {
-                if ($second->contains(fn (StudentBill $b) => FeeExtras::locked($b))) {
+                if ($second->contains(fn (StudentBill $b) => self::moneyOn($b))) {
                     return ['ok' => false, 'change' => 'unchanged'];
                 }
+                // What the credit paid on them goes back to the credit.
+                $fromCredit = round((float) $second->sum(fn (StudentBill $b) => (float) $b->amount_paid), 2);
                 $second->each->delete();
+                FeeAccount::returnCredit($student, $fromCredit);
             } else {
                 $have = $second->pluck('bill_id')->flip();
                 $missing = self::classBills($student, $year)
@@ -167,6 +171,16 @@ class FeePlans
                 default => 'unchanged',
             }];
         });
+    }
+
+    /**
+     * A payment is recorded on the bill. Credit used on it (from 2026, or
+     * an overpayment) is not: it goes back to the credit when the second
+     * term is taken off.
+     */
+    private static function moneyOn(StudentBill $bill): bool
+    {
+        return Payment::withoutGlobalScope('school')->where('student_bill_id', $bill->id)->exists();
     }
 
     /** The student's bills for the year's second-term class fees. */

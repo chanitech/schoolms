@@ -117,6 +117,8 @@ class ParentSms
             'extras_bus' => 'basi TZS {amount}',
             'extras_shop' => 'duka TZS {amount}',
             'extras_pocket' => 'pesa ya matumizi TZS {amount}',
+            'extras_credit' => 'ziada ya {from} -TZS {amount}',
+            'extras_debt' => 'deni la {from} TZS {amount}',
             'extras_parent' => 'Mpendwa mzazi, bili ya {year} ya {student} iko tayari: {items}. Jumla TZS {total}. {view} Asante. {school}',
             'extras_parent_short' => 'Mpendwa mzazi, bili ya {year} ya {student} iko tayari. Jumla TZS {total}. {view} Asante. {school}',
             'extras_parent_changed' => 'Mpendwa mzazi, bili ya {year} ya {student} imebadilishwa: {items}. Jumla TZS {total}. {view} Asante. {school}',
@@ -174,6 +176,8 @@ class ParentSms
             'extras_bus' => 'bus TZS {amount}',
             'extras_shop' => 'shop TZS {amount}',
             'extras_pocket' => 'pocket money TZS {amount}',
+            'extras_credit' => 'credit from {from} -TZS {amount}',
+            'extras_debt' => 'balance from {from} TZS {amount}',
             'extras_parent' => 'Dear parent, the {year} bill for {student} is ready: {items}. Total TZS {total}. {view} Thank you. {school}',
             'extras_parent_short' => 'Dear parent, the {year} bill for {student} is ready. Total TZS {total}. {view} Thank you. {school}',
             'extras_parent_changed' => 'Dear parent, the {year} bill for {student} has changed: {items}. Total TZS {total}. {view} Thank you. {school}',
@@ -259,7 +263,7 @@ class ParentSms
                 self::render($t['form_one_staff_short'], ['ref' => 'KASS-F1-2027-0042', 'total' => '1,705,000', 'year' => now()->addYear()->year, 'count' => 42] + $common),
             ]),
             'extras_staff' => self::extrasText($t, 'extras_staff', ['fees_term1' => 1190000, 'bus' => 136000, 'shop' => 75000],
-                ['student' => 'Neema Kisaka', 'first' => 'Neema', 'adm' => '0231', 'class' => 'Form 2']),
+                ['student' => 'Neema Kisaka', 'first' => 'Neema', 'adm' => '0231', 'class' => 'Form 2', 'year' => FirstTermClearance::year($school) ?? now()->year]),
             'extras_parent' => self::extrasParentText($t, 'extras_parent', ['fees_term1' => 1190000, 'bus' => 136000, 'shop' => 75000],
                 ['student' => 'Neema Kisaka', 'first' => 'Neema', 'school' => $sig, 'year' => FirstTermClearance::year($school) ?? now()->year], Cache::get(self::EXTRAS_LINK_CACHE.$school->id)),
             'form_one_changed' => self::formOnePreview($school, $settings, 'form_one_changed'),
@@ -1012,6 +1016,7 @@ class ParentSms
                     'first' => trim((string) $student->first_name),
                     'adm' => $student->admission_no,
                     'class' => $student->schoolClass?->name ?? '',
+                    'year' => $year,
                 ]), 'extras_staff', $key.$hash)['sent'];
             }
 
@@ -1044,8 +1049,27 @@ class ParentSms
                 ->sum(fn (StudentBill $b) => (float) $b->total_amount);
             if ($amount > 0) $amounts[$category] = $amount;
         }
+        // The balance brought forward from the year before: a credit is deducted, a debt added.
+        if ($amounts) {
+            $carried = round((float) StudentBill::withoutGlobalScope('school')
+                ->where('student_id', $student->id)->whereNotNull('carried_from_year')->where('carried_from_year', '<', $year)
+                ->sum('total_amount'), 2);
+            if ($carried < 0) $amounts['credit'] = $carried;
+            if ($carried > 0) $amounts['debt'] = $carried;
+        }
 
         return $amounts;
+    }
+
+    /** The bill's parts for the SMS ("basi TZS 136,000, ziada ya 2026 -TZS 200,000") and its total (never below 0). */
+    private static function extrasItems(array $t, array $amounts, int $year): array
+    {
+        return [
+            'items' => collect($amounts)
+                ->map(fn ($amount, $part) => self::render($t['extras_'.$part], ['amount' => self::money(abs($amount)), 'from' => $year - 1]))
+                ->implode(', '),
+            'total' => self::money(max(0, array_sum($amounts))),
+        ];
     }
 
     /** Whether an SMS of this kind was sent for the student's bill of the year before. */
@@ -1060,10 +1084,7 @@ class ParentSms
     /** The parent's text, like the Form One parent's: the items, the total and the website's link, in one SMS. */
     private static function extrasParentText(array $t, string $template, array $amounts, array $vars, ?string $link): string
     {
-        $items = collect($amounts)
-            ->map(fn ($amount, $part) => self::render($t['extras_'.$part], ['amount' => self::money($amount)]))
-            ->implode(', ');
-        $vars += ['items' => $items, 'total' => self::money(array_sum($amounts))];
+        $vars += self::extrasItems($t, $amounts, (int) $vars['year']);
         $withoutThanks = fn (string $text) => str_replace([' Asante.', ' Thank you.'], '', $text);
 
         // The items are kept longest: the link loses https://, then "Thank you"
@@ -1087,10 +1108,7 @@ class ParentSms
     /** The staff's text, shortened until it fits in one SMS. */
     private static function extrasText(array $t, string $template, array $amounts, array $vars): string
     {
-        $items = collect($amounts)
-            ->map(fn ($amount, $part) => self::render($t['extras_'.$part], ['amount' => self::money($amount)]))
-            ->implode(', ');
-        $vars += ['items' => $items, 'total' => self::money(array_sum($amounts))];
+        $vars += self::extrasItems($t, $amounts, (int) $vars['year']);
 
         return self::fit([
             self::render($t[$template], $vars),
