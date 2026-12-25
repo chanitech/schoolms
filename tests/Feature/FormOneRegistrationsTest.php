@@ -554,6 +554,36 @@ class FormOneRegistrationsTest extends TestCase
         $this->assertSame(['treasurer'], ParentSms::settings($this->school->fresh())['form_one_roles']);
     }
 
+    public function test_form_two_and_up_bills_have_their_own_roles_and_people_to_tell(): void
+    {
+        $office = $this->staff('Admin', ['view students', 'send sms']);
+        $this->staff('treasurer', [], ['phone' => '0755 000 002', 'name' => 'Treasurer One']);
+        $this->staff('Principal', [], ['phone' => '0764 001 303', 'name' => 'Brown Bukuku']);
+        $save = fn (array $data) => $this->actingAs($office)->post(route('sms.automatic.save'), $data + ['language' => 'sw', 'reminder_days' => 3]);
+
+        // Never saved: the same people as for Form One, ticked on the page.
+        $this->school->update(['sms_settings' => ['form_one_roles' => ['treasurer'], 'form_one_numbers' => [['phone' => '0713 000 999', 'name' => 'Second master']]]]);
+        $this->assertEquals(ParentSms::formOneStaff($this->school->fresh()), ParentSms::extrasStaff($this->school->fresh()));
+        $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
+            ->assertSee('name="extras_roles[]" value="treasurer"
+                                                               checked', false);
+
+        // Their own: the Principal and another number, while Form One keeps the treasurer.
+        $save(['form_one_staff' => '1', 'extras_staff' => '1', 'form_one_roles' => ['treasurer'], 'form_one_numbers' => '',
+            'extras_roles' => ['Principal'], 'extras_numbers' => "0713 000 999 Second master"])->assertRedirect(route('sms.automatic'));
+        $settings = ParentSms::settings($this->school->fresh());
+        $this->assertSame(['Principal'], $settings['extras_roles']);
+        $this->assertSame([['phone' => '0713 000 999', 'name' => 'Second master']], $settings['extras_numbers']);
+        $this->assertSame(['Brown Bukuku', 'Second master'], ParentSms::extrasStaff($this->school->fresh())->pluck('name')->all());
+        $this->assertSame(['Treasurer One'], ParentSms::formOneStaff($this->school->fresh())->pluck('name')->all());
+        $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
+            ->assertSee('Told now: Treasurer One.', false)
+            ->assertSee('Told now: Brown Bukuku, Second master.', false);
+
+        $save(['extras_numbers' => "Second master 0713 000 999"])->assertSessionHasErrors('extras_numbers');
+        $save(['extras_roles' => ['No Such Role']])->assertSessionHasErrors('extras_roles.0');
+    }
+
     public function test_fee_reminders_leave_registrations_out(): void
     {
         $this->school->update(['sms_settings' => ['fee_reminder' => true, 'reminder_days' => 3, 'language' => 'sw']]);
