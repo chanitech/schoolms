@@ -158,4 +158,25 @@ class GuardianFormTest extends TestCase
             ->assertSessionHasNoErrors();
         $this->assertSame(1, Guardian::withoutGlobalScope('school')->where('phone', '0688111222')->count());
     }
+
+    public function test_staff_search_guardians_by_name_phone_or_child(): void
+    {
+        $staff = $this->staff();
+        $amina = $this->guardian('0754123456', ['first_name' => 'Amina', 'last_name' => 'Juma', 'email' => 'amina@example.com']);
+        $this->guardian('+255 713 222 333', ['first_name' => 'Peter', 'last_name' => 'Mollel', 'national_id' => '19800101-12345']);
+        $this->guardian('0688999000', ['first_name' => 'Rehema', 'last_name' => 'Mushi']);
+        $this->student->forceFill(['guardian_id' => $amina->id, 'first_name' => 'Neema', 'last_name' => 'Kimaro'])->save();
+
+        $search = fn (string $q) => $this->actingAs($staff)->get(route('guardians.index', ['search' => $q]))->assertOk();
+
+        $search('')->assertSee('Amina')->assertSee('Peter')->assertSee('Rehema')->assertSee('placeholder="Search by name, phone', false);
+        $search('amina juma')->assertSee('Amina')->assertDontSee('Mollel')->assertDontSee('Rehema')->assertSee('1 guardian found for');
+        $search('+255 754 123 456')->assertSee('Amina')->assertDontSee('Mollel');     // the number in another form
+        $search('713222333')->assertSee('Mollel')->assertDontSee('Amina');            // stored with spaces and +255
+        $search('amina@example')->assertSee('Amina')->assertDontSee('Rehema');
+        $search('19800101')->assertSee('Mollel')->assertDontSee('Amina');
+        $search('Neema Kimaro')->assertSee('Amina')->assertDontSee('Rehema');          // a child's name
+        $search('0001')->assertSee('Amina')->assertDontSee('Mollel');                  // a child's admission number
+        $search('nobody here')->assertSee('No guardian matches "nobody here".')->assertSee('Clear');
+    }
 }
