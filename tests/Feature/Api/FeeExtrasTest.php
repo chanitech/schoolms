@@ -195,6 +195,53 @@ class FeeExtrasTest extends TestCase
         $this->assertSame(4, \App\Models\SmsLog::withoutGlobalScope('school')->where('category', 'extras_staff')->count());   // one row per person
     }
 
+    public function test_the_parent_gets_the_new_bill_like_a_form_one_parent(): void
+    {
+        config(['services.beem.api_key' => 'test-key', 'services.beem.secret_key' => 'test-secret', 'services.beem.sender_id' => 'KASS']);
+        \Illuminate\Support\Facades\Http::fake(['apisms.beem.africa/*' => \Illuminate\Support\Facades\Http::response(['successful' => true, 'request_id' => 77, 'code' => 100, 'message' => 'Message Submitted Successfully'])]);
+        $texts = fn () => \Illuminate\Support\Facades\Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))->map(fn ($pair) => [
+            'to' => collect($pair[0]['recipients'])->pluck('dest_addr')->implode(','),
+            'message' => $pair[0]['message'],
+        ])->values()->all();
+        $this->school->update(['sms_settings' => [
+            'extras_parent' => true, 'extras_staff' => true, 'form_one_roles' => [],
+            'form_one_numbers' => [['phone' => '0682 662 122', 'name' => 'Brown Bukuku']],
+            'language' => 'sw', 'signature' => 'Kitungwa Adventist',
+        ]]);
+        // The parent opened the account with the sheet's number, not the guardian's.
+        $this->student->update(['phone' => '0688 111 222']);
+        $view = ['view_url' => 'https://kass.ac.tz/fees'];
+
+        $this->choose($this->shop() + $this->bus() + ['phone' => '0688111222'] + $view)->assertOk();
+        $this->assertSame([
+            ['to' => '255688111222', 'message' => 'Mpendwa mzazi, bili ya Asha Mussa iko tayari: basi TZS 136,000, duka TZS 75,000. Jumla TZS 211,000. Tazama: https://kass.ac.tz/fees Asante. Kitungwa Adventist'],
+            ['to' => '255682662122', 'message' => 'Bili mpya kutoka tovuti: Asha Mussa (0001, Form 2): basi TZS 136,000, duka TZS 75,000. Jumla TZS 211,000.'],
+        ], $texts());
+
+        // Pocket money added (a new pocket bill): shortened to one SMS, to the guardian's number this time.
+        $this->choose($this->shop() + $this->bus() + ['uses_pocket' => true, 'pocket_amount' => 50000] + $view)->assertOk();
+        $parent = $texts()[2];
+        $this->assertSame('255754123456', $parent['to']);
+        $this->assertSame('Mpendwa mzazi, bili ya basi, duka na pesa ya matumizi ya Asha Mussa iko tayari. Jumla TZS 261,000. Tazama: https://kass.ac.tz/fees Kitungwa Adventist', $parent['message']);
+        foreach ($texts() as $text) {
+            $this->assertLessThanOrEqual(160, mb_strlen($text['message']));
+        }
+
+        // The same again, or only something removed: nothing more. Parent switch off: only the staff.
+        $this->choose($this->shop() + $this->bus() + ['uses_pocket' => true, 'pocket_amount' => 50000] + $view)->assertOk();
+        $this->choose($this->bus() + ['uses_pocket' => true, 'pocket_amount' => 50000] + $view)->assertOk();
+        $this->assertCount(4, $texts());
+        $this->school->update(['sms_settings' => ['extras_parent' => false] + $this->school->sms_settings]);
+        $this->choose($this->bus('dodoma', 120000) + $view)->assertOk();
+        $this->assertCount(5, $texts());
+        $this->assertSame('255682662122', $texts()[4]['to']);
+
+        // An older website (no link, no pocket money answer, so the pocket bill stays): the text goes without the link.
+        $this->school->update(['sms_settings' => ['extras_parent' => true] + $this->school->sms_settings]);
+        $this->choose($this->bus())->assertOk();
+        $this->assertSame('Mpendwa mzazi, bili ya Asha Mussa imebadilishwa: basi TZS 136,000, pesa ya matumizi TZS 50,000. Jumla TZS 186,000. Asante. Kitungwa Adventist', $texts()[5]['message']);
+    }
+
     public function test_the_phone_must_be_the_students(): void
     {
         $this->choose(['phone' => '0711000000'] + $this->bus())->assertStatus(422)->assertJsonPath('code', 'phone_mismatch');

@@ -77,7 +77,7 @@ class SmsController extends Controller
         $settings = ParentSms::settings($school);
         $previews = ParentSms::previews($school, $settings);
         $configured = $this->sms->isConfigured();
-        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary', 'cleared_staff', 'cleared_parent', 'form_one_registered', 'form_one_staff', 'form_one_changed', 'form_one_message', 'extras_staff'])
+        $counts = SmsLog::whereIn('category', ['absence', 'results', 'receipt', 'fee_reminder', 'not_accepted', 'accountant_alert', 'admitted', 'admitted_staff', 'weekly_summary', 'cleared_staff', 'cleared_parent', 'form_one_registered', 'form_one_staff', 'form_one_changed', 'form_one_message', 'extras_staff', 'extras_parent'])
             ->where('created_at', '>=', now()->subDays(30))->where('status', 'sent')
             ->selectRaw('category, count(*) as n')->groupBy('category')->pluck('n', 'category');
 
@@ -157,6 +157,7 @@ class SmsController extends Controller
             'form_one_changed' => $request->boolean('form_one_changed'),
             'form_one_message' => $request->boolean('form_one_message'),
             'extras_staff' => $request->boolean('extras_staff'),
+            'extras_parent' => $request->boolean('extras_parent'),
             'admitted'      => $request->boolean('admitted'),
             'admitted_staff' => $request->boolean('admitted_staff'),
             'admitted_roles' => array_values($data['admitted_roles'] ?? []),
