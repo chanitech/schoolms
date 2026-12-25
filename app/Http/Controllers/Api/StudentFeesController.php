@@ -8,6 +8,7 @@ use App\Models\School;
 use App\Models\Student;
 use App\Services\FeeAccount;
 use App\Services\FeeExtras;
+use App\Services\ParentSms;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -225,6 +226,9 @@ class StudentFeesController extends Controller
             'admission_no' => $student->admission_no,
             'changes' => $result['changes'],
         ]);
+        // The people told of new Form One bills hear of it too (SMS → Automatic SMS).
+        $changes = $result['changes'];
+        ParentSms::afterResponse(fn (ParentSms $sms) => $sms->extrasChosen($school, $student, $year, $changes));
 
         return response()->json(['changes' => $result['changes']] + FeeAccount::summary($student) + ['pocket' => \App\Services\PocketMoney::summary($student)]);
     }
