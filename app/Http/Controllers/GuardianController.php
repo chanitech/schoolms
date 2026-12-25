@@ -40,12 +40,48 @@ class GuardianController extends Controller
     //  ADMIN CRUD METHODS
     // ────────────────────────────
 
-    public function index()
-
+    /**
+     * Guardian records, with a search by the guardian's name, phone (in any
+     * form: 0754..., +255 754..., 754 123 456), email or national ID, or by
+     * a child's name or admission number.
+     */
+    public function index(Request $request)
     {
-        
-        $guardians = Guardian::with('user', 'students')->paginate(10);
-        return view('guardians.index', compact('guardians'));
+        $search = trim((string) $request->query('search', ''));
+
+        $guardians = Guardian::with('user', 'students')
+            ->when($search !== '', fn ($query) => $this->search($query, $search))
+            ->orderBy('first_name')->orderBy('last_name')
+            ->paginate(10)
+            ->withQueryString();
+
+        return view('guardians.index', compact('guardians', 'search'));
+    }
+
+    private function search($query, string $search): void
+    {
+        $like = '%'.$search.'%';
+        // Phones are kept as 0754..., sometimes with spaces or +255: compare
+        // digits only, and the last 9 digits of a whole number.
+        $digits = preg_replace('/\D+/', '', $search);
+        $digits = strlen($digits) >= 9 ? substr($digits, -9) : $digits;
+
+        $query->where(function ($q) use ($like, $digits) {
+            $q->where('first_name', 'like', $like)
+                ->orWhere('last_name', 'like', $like)
+                ->orWhereRaw("CONCAT(first_name, ' ', last_name) like ?", [$like])
+                ->orWhere('email', 'like', $like)
+                ->orWhere('national_id', 'like', $like)
+                ->orWhereHas('students', fn ($s) => $s->withoutGlobalScope('admitted')->where(fn ($s) => $s
+                    ->where('first_name', 'like', $like)
+                    ->orWhere('last_name', 'like', $like)
+                    ->orWhereRaw("CONCAT(first_name, ' ', last_name) like ?", [$like])
+                    ->orWhere('admission_no', 'like', $like)));
+
+            if (strlen($digits) >= 3) {
+                $q->orWhereRaw("REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', '') like ?", ['%'.$digits.'%']);
+            }
+        });
     }
 
     public function create()

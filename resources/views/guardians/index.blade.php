@@ -47,6 +47,24 @@
         </div>
 
         <div class="card-body table-responsive">
+            <form method="GET" action="{{ route('guardians.index') }}" class="mb-3" role="search">
+                <div class="input-group">
+                    <input type="search" name="search" value="{{ $search }}" class="form-control" maxlength="100"
+                           placeholder="Search by name, phone, email, national ID, or a child's name or admission number" aria-label="Search guardians">
+                    <div class="input-group-append">
+                        <button class="btn btn-secondary" type="submit"><i class="fas fa-search"></i> Search</button>
+                        @if($search !== '')
+                            <a href="{{ route('guardians.index') }}" class="btn btn-outline-secondary">Clear</a>
+                        @endif
+                    </div>
+                </div>
+                @if($search !== '')
+                    <div class="small text-muted mt-1">
+                        {{ number_format($guardians->total()) }} {{ $guardians->total() === 1 ? 'guardian' : 'guardians' }} found for "{{ $search }}".
+                    </div>
+                @endif
+            </form>
+
             <table class="table table-bordered table-hover align-middle">
                 <thead class="table-light">
                     <tr>
@@ -93,7 +111,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="text-center text-muted">No guardians found.</td>
+                            <td colspan="7" class="text-center text-muted">{{ $search !== '' ? 'No guardian matches "'.$search.'".' : 'No guardians found.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>
