@@ -67,9 +67,10 @@ class Bill extends Model
             return collect();
         }
 
-        return Student::where('class_id', $this->class_id)->where('status', 'active')
+        // Parents who chose the first term only get a second-term bill when they choose the whole year.
+        return \App\Services\FeePlans::withoutSecondTerm($this, Student::where('class_id', $this->class_id)->where('status', 'active')
             ->whereDoesntHave('studentBills', fn ($q) => $q->where('bill_id', $this->id))
             ->orderBy('admission_no')
-            ->get();
+            ->get());
     }
 }

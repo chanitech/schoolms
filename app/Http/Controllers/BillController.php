@@ -112,9 +112,15 @@ class BillController extends Controller
             'term'                => $validated['term'] ?? FormOneRegistrations::termFromTitle($validated['title'], $validated['description'] ?? null),
         ]);
 
-        [$creditStudents, $creditUsed] = $this->assign($bill, $students);
+        // Parents who chose the first term only on the school website get a
+        // second-term bill when they choose the whole year (App\Services\FeePlans).
+        $given = \App\Services\FeePlans::withoutSecondTerm($bill, $students);
+        [$creditStudents, $creditUsed] = $this->assign($bill, $given);
 
-        $message = 'Bill for '.($bill->academicSession->name ?? 'the year').' created and assigned to '.$students->count().' students.';
+        $message = 'Bill for '.($bill->academicSession->name ?? 'the year').' created and assigned to '.$given->count().' students.';
+        if ($given->count() < $students->count()) {
+            $message .= ' '.($students->count() - $given->count()).' chose the first term only on the school website: they get it when they choose the whole year.';
+        }
         if ($creditUsed > 0) {
             $message .= ' '.$creditStudents.' of them had credit: TZS '.number_format($creditUsed).' of it now pays this bill.';
         }
