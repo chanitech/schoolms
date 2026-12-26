@@ -513,17 +513,19 @@ class FormOneRegistrations
     /** Each bank's accountants with a phone number (Staff → Edit → Fees bank), for parents. */
     public static function bankContacts(School $school): array
     {
+        // The phone on the staff record first, as for SMS (ParentSms::staffPhone()).
         return User::withoutGlobalScope('school')
             ->where('school_id', $school->id)
             ->whereNotNull('fee_bank')
-            ->whereNotNull('phone')
+            ->with('staff')
             ->orderBy('first_name')
-            ->get(['first_name', 'last_name', 'phone', 'fee_bank'])
-            ->filter(fn (User $u) => FeeBanks::of($u) && trim((string) $u->phone) !== '')
-            ->groupBy('fee_bank')
-            ->map(fn ($users) => $users->map(fn (User $u) => [
-                'name' => trim("{$u->first_name} {$u->last_name}"),
-                'phone' => PhoneNumber::local($u->phone) ?? $u->phone,
+            ->get()
+            ->map(fn (User $u) => ['user' => $u, 'phone' => trim((string) ParentSms::staffPhone($u))])
+            ->filter(fn ($r) => FeeBanks::of($r['user']) && $r['phone'] !== '')
+            ->groupBy(fn ($r) => $r['user']->fee_bank)
+            ->map(fn ($rows) => $rows->map(fn ($r) => [
+                'name' => trim("{$r['user']->first_name} {$r['user']->last_name}"),
+                'phone' => PhoneNumber::local($r['phone']) ?? $r['phone'],
             ])->values()->all())
             ->all();
     }

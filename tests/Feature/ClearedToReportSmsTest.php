@@ -198,7 +198,7 @@ class ClearedToReportSmsTest extends TestCase
         $this->assertSame([5, 16], [$settings['cleared_day'], $settings['cleared_hour']]);
 
         app()->instance('currentSchool', $this->school->fresh());
-        $this->get(route('sms.automatic'))->assertSee('Told: Rehema Registrar.');
+        $this->get(route('sms.automatic'))->assertSee('Told: Rehema Registrar (0713 000 001).');
     }
 
     public function test_parents_of_students_cleared_before_it_was_switched_on_are_texted_too(): void

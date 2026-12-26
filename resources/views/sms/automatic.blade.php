@@ -27,7 +27,16 @@
     </div>
     @endunless
 
-    @php $canEdit = auth()->user()->hasAnyRole(['Admin', 'Principal']) || auth()->user()->is_super_admin; @endphp
+    @php
+        $canEdit = auth()->user()->hasAnyRole(['Admin', 'Principal']) || auth()->user()->is_super_admin;
+        // "Brown Bukuku (0764 001 303)": the number each person is texted on.
+        $told = fn ($people) => collect($people)->map(function ($p) {
+            $local = \App\Support\PhoneNumber::local($p['phone'] ?? '') ?? ($p['phone'] ?? '');
+            $local = preg_replace('/^(0\d{3})(\d{3})(\d{3})$/', '$1 $2 $3', $local);
+
+            return trim(($p['name'] ?? '') !== '' ? "{$p['name']} ({$local})" : $local);
+        })->implode(', ');
+    @endphp
 
     <form method="POST" action="{{ route('sms.automatic.save') }}">
         @csrf
@@ -95,7 +104,7 @@
                                                     @elseif($admissionStaff->isEmpty())
                                                         Nobody in these roles has a phone on their staff record, so nobody is told yet.
                                                     @else
-                                                        Told now: {{ $admissionStaff->pluck('name')->implode(', ') }}.
+                                                        Told now: {{ $told($admissionStaff) }}.
                                                     @endif
                                                 </div>
                                             </div>
@@ -130,7 +139,7 @@
                                                     @if($formOneStaff->isEmpty())
                                                         Nobody with a phone in these roles or in the list, so nobody is told yet.
                                                     @else
-                                                        Told now: {{ $formOneStaff->map(fn ($p) => $p['name'] ?: $p['phone'])->implode(', ') }}.
+                                                        Told now: {{ $told($formOneStaff) }}.
                                                     @endif
                                                 </div>
                                             </div>
@@ -159,7 +168,7 @@
                                                     @if($extrasStaff->isEmpty())
                                                         Nobody with a phone in these roles or in the list, so nobody is told yet.
                                                     @else
-                                                        Told now: {{ $extrasStaff->map(fn ($p) => $p['name'] ?: $p['phone'])->implode(', ') }}.
+                                                        Told now: {{ $told($extrasStaff) }}.
                                                     @endif
                                                 </div>
                                             </div>
@@ -210,7 +219,7 @@
                                                     @elseif($clearedStaff->isEmpty())
                                                         Nobody in these roles has a phone on their staff record, so nobody is told yet.
                                                     @else
-                                                        Told: {{ $clearedStaff->pluck('name')->implode(', ') }}.
+                                                        Told: {{ $told($clearedStaff) }}.
                                                     @endif
                                                 </div>
                                                 <div class="form-inline mt-2">
@@ -247,7 +256,7 @@
                                                     @elseif($summaryStaff->isEmpty())
                                                         Nobody in these roles has a phone on their staff record, so nobody is told yet.
                                                     @else
-                                                        Told every week ({{ $summaryStaff->count() }} SMS a week): {{ $summaryStaff->pluck('name')->implode(', ') }}.
+                                                        Told every week ({{ $summaryStaff->count() }} SMS a week): {{ $told($summaryStaff) }}.
                                                     @endif
                                                 </div>
                                                 @php

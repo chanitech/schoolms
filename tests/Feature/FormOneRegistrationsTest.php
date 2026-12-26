@@ -391,7 +391,7 @@ class FormOneRegistrationsTest extends TestCase
         $owner->assignRole('Second Master');                                                  // platform owner: not texted
 
         $this->actingAs($registrar)->get(route('sms.automatic'))->assertOk()
-            ->assertSee('Form One student admitted')->assertSee('Told now: Daudi Mollel, Grace Mushi.');
+            ->assertSee('Form One student admitted')->assertSee('Told now: Daudi Mollel (0713 000 111), Grace Mushi (0713 000 222).');
 
         // The registrar admits: the parent and the second master are told, not the registrar.
         $this->actingAs($registrar)->post(route('form-one.registrations.admit.store', $student->id), [
@@ -545,7 +545,7 @@ class FormOneRegistrationsTest extends TestCase
             ->assertSee('New bill from the school website (Form Two and up) → parent')
             ->assertSee('Mpendwa mzazi, bili ya 2027 ya Neema Kisaka iko tayari. Jumla TZS 1,401,000. Asante. Kitungwa Adventist Secondary School')   // one SMS
             ->assertSee('Bili mpya kutoka tovuti: Neema Kisaka (0231, Form 2): ada muhula wa kwanza TZS 1,190,000, basi TZS 136,000, duka TZS 75,000. Jumla TZS 1,401,000.')
-            ->assertSee('Told now: Treasurer One, Brown Bukuku (Head of school), Second master.', false)
+            ->assertSee('Told now: Treasurer One (0755 000 002), Brown Bukuku (Head of school) (0764 001 303), Second master (0713 000 999).', false)
             ->assertSee("0764 001 303 Brown Bukuku (Head of school)\n+255 713 000 999 Second master", false);
 
         $save(['form_one_numbers' => "Head of school 0764 001 303"])->assertSessionHasErrors('form_one_numbers');
@@ -577,11 +577,38 @@ class FormOneRegistrationsTest extends TestCase
         $this->assertSame(['Brown Bukuku', 'Second master'], ParentSms::extrasStaff($this->school->fresh())->pluck('name')->all());
         $this->assertSame(['Treasurer One'], ParentSms::formOneStaff($this->school->fresh())->pluck('name')->all());
         $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
-            ->assertSee('Told now: Treasurer One.', false)
-            ->assertSee('Told now: Brown Bukuku, Second master.', false);
+            ->assertSee('Told now: Treasurer One (0755 000 002).', false)
+            ->assertSee('Told now: Brown Bukuku (0764 001 303), Second master (0713 000 999).', false);
 
         $save(['extras_numbers' => "Second master 0713 000 999"])->assertSessionHasErrors('extras_numbers');
         $save(['extras_roles' => ['No Such Role']])->assertSessionHasErrors('extras_roles.0');
+    }
+
+    public function test_a_number_corrected_on_edit_staff_is_the_one_texted(): void
+    {
+        // Brown Bukuku's account still had an old number; Edit Staff shows the right one.
+        $office = $this->staff('Admin', ['view students', 'send sms', 'view staff', 'edit staff']);
+        $brown = $this->staff('Principal', [], ['phone' => '0682 662 122', 'first_name' => 'Brown', 'last_name' => 'Bukuku', 'name' => 'Brown Bukuku']);
+        $department = \App\Models\Department::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => 'Administration']);
+        $staff = \App\Models\Staff::withoutGlobalScope('school')->forceCreate([
+            'school_id' => $this->school->id, 'user_id' => $brown->id, 'first_name' => 'Brown', 'last_name' => 'Bukuku',
+            'email' => $brown->email, 'phone' => '0764001303', 'department_id' => $department->id, 'role' => 'Staff',
+            'basic_salary' => 0, 'hire_date' => '2020-01-01',
+        ]);
+        $this->school->update(['sms_settings' => ['form_one_staff' => true, 'form_one_roles' => ['Principal'], 'language' => 'sw']]);
+
+        // The staff record's number, not the old one on the account.
+        $this->assertSame(['0764001303'], ParentSms::formOneStaff($this->school->fresh())->pluck('phone')->all());
+        $this->send($this->form(['notify' => true]))->assertCreated();
+        $this->assertSame(['255764001303'], collect($this->texts())->pluck('to')->unique()->values()->all());
+        $this->actingAs($office)->get(route('sms.automatic'))->assertOk()->assertSee('Told now: Brown Bukuku (0764 001 303).', false);
+
+        // Saving Edit Staff puts the same number on the account.
+        $this->put(route('staff.update', $staff), [
+            'first_name' => 'Brown', 'last_name' => 'Bukuku', 'email' => $brown->email, 'phone' => '0764001303',
+            'department_id' => $department->id, 'roles' => ['Principal'], 'basic_salary' => 0, 'hire_date' => '2020-01-01',
+        ])->assertRedirect(route('staff.index'));
+        $this->assertSame('0764001303', $brown->fresh()->phone);
     }
 
     public function test_fee_reminders_leave_registrations_out(): void

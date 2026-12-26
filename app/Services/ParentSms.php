@@ -293,12 +293,19 @@ class ParentSms
         return trim(($person->first_name ?? '') . ' ' . ($person->last_name ?? ''));
     }
 
-    /** A staff member's phone: their account's, else their staff record's. */
+    /**
+     * A staff member's phone: the one on their staff record (Staff → Edit,
+     * where the school keeps it up to date), else their account's. The
+     * account's number was read first before: a number corrected on Edit
+     * Staff kept going to the old one left on the account.
+     */
     public static function staffPhone(?User $user): ?string
     {
         if (! $user) return null;
 
-        return $user->phone ?: $user->staff()->value('phone');
+        $staffPhone = $user->relationLoaded('staff') ? $user->staff?->phone : $user->staff()->value('phone');
+
+        return trim((string) $staffPhone) !== '' ? $staffPhone : ($user->phone ?: null);
     }
 
     /**
