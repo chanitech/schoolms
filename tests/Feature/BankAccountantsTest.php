@@ -173,6 +173,20 @@ class BankAccountantsTest extends TestCase
         $this->assertNull($cash->fresh()->bank);
     }
 
+    public function test_parents_see_the_accountants_number_from_the_staff_record(): void
+    {
+        $suzan = $this->user('accountant');
+        $suzan->forceFill(['first_name' => 'Suzan', 'last_name' => 'Marwa', 'fee_bank' => 'nmb', 'phone' => '0682 000 111'])->save();
+        $department = \App\Models\Department::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => 'Finance']);
+        \App\Models\Staff::withoutGlobalScope('school')->forceCreate([
+            'school_id' => $this->school->id, 'user_id' => $suzan->id, 'first_name' => 'Suzan', 'last_name' => 'Marwa',
+            'email' => $suzan->email, 'phone' => '0786 214 171', 'department_id' => $department->id, 'role' => 'Staff',
+            'basic_salary' => 0, 'hire_date' => '2020-01-01',
+        ]);
+
+        $this->assertSame(['nmb' => [['name' => 'Suzan Marwa', 'phone' => '0786214171']]], \App\Services\FormOneRegistrations::bankContacts($this->school));
+    }
+
     public function test_the_staff_page_gives_an_accountant_a_bank(): void
     {
         $admin = $this->user('treasurer');

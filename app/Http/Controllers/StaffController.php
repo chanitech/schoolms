@@ -66,6 +66,7 @@ class StaffController extends Controller
             'name'       => $request->first_name . ' ' . $request->last_name,
             'email'      => $request->email,
             'password'   => Hash::make($request->phone),
+            'phone'      => $request->phone,
             'fee_bank'   => $request->input('fee_bank') ?: null,
         ]);
 
@@ -144,6 +145,9 @@ class StaffController extends Controller
                 'last_name'  => $request->last_name,
                 'name'       => $request->first_name . ' ' . $request->last_name,
                 'email'      => $request->email,
+                // The account keeps the same number as the staff record, so
+                // an old number left on the account is never used again.
+                'phone'      => $request->filled('phone') ? $request->phone : null,
                 'fee_bank'   => $request->input('fee_bank') ?: null,
             ]);
 
