@@ -688,6 +688,36 @@ class FormOneRegistrationsTest extends TestCase
             ->assertDontSee('0767 750 542', false);
     }
 
+    public function test_every_section_says_who_is_told_with_names_and_numbers(): void
+    {
+        $office = $this->staff('Admin', ['view students', 'send sms']);
+        $class = SchoolClass::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => 'Form 2', 'level' => '2', 'section' => 'A', 'capacity' => 60]);
+        $student = fn (string $first, ?string $phone, string $adm) => Student::factory()->create([
+            'school_id' => $this->school->id, 'first_name' => $first, 'last_name' => 'Mussa', 'admission_no' => $adm, 'class_id' => $class->id,
+            'academic_session_id' => null, 'phone' => null, 'status' => 'active',
+            'guardian_id' => Guardian::factory()->create(['school_id' => $this->school->id, 'first_name' => 'Parent', 'last_name' => $first, 'phone' => $phone])->id,
+        ]);
+        $student('Asha', '255754123456', '0001');
+        $student('Baraka', '0754 00', '0002');                          // no valid number
+        $this->send($this->form())->assertCreated();                     // a Form One registration (custodian 0712 345 678)
+        $this->school->update(['sms_settings' => ['payment_numbers' => [['phone' => '0764 001 303', 'name' => 'Brown O. Bukuku']], 'language' => 'sw']]);
+
+        $numbers = ParentSms::parentNumbers($this->school->fresh());
+        $this->assertSame(['Baraka Mussa', 'Asha Mussa'], $numbers['students']->pluck('student')->all());   // no number first
+        $this->assertSame([null, '0754 123 456'], $numbers['students']->pluck('phone')->all());
+        $this->assertCount(1, $numbers['form_one']);
+        $this->assertNotNull($numbers['form_one'][0]['phone']);
+
+        $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
+            ->assertSee("each absent student's parent, on the guardian's phone")
+            ->assertSee('1 of 2 students have a valid number', false)
+            ->assertSee('1 of 1 form one registrations have a valid number', false)
+            ->assertSee('Also told now, for every website payment: Brown O. Bukuku (0764 001 303).', false)
+            ->assertSee('Students: 1 of 2 parents can be texted', false)
+            ->assertSee('Parent Asha', false)->assertSee('0754 123 456', false)
+            ->assertSee('Parent Baraka', false)->assertSee('No valid number', false);
+    }
+
     public function test_fee_reminders_leave_registrations_out(): void
     {
         $this->school->update(['sms_settings' => ['fee_reminder' => true, 'reminder_days' => 3, 'language' => 'sw']]);

@@ -36,6 +36,21 @@
 
             return trim(($p['name'] ?? '') !== '' ? "{$p['name']} ({$local})" : $local);
         })->implode(', ');
+        // Parent SMS: who gets them, and which list of parents (shown under "Parents' numbers").
+        $parentWho = [
+            'absence'      => ['each absent student\'s parent, on the guardian\'s phone', 'students'],
+            'results'      => ['the parent of each student in the exam, on the guardian\'s phone', 'students'],
+            'receipt'      => ['the parent of the student who paid, on the guardian\'s phone', 'students'],
+            'fee_reminder' => ['the parent of each student with an unpaid balance, on the guardian\'s phone', 'students'],
+            'not_accepted' => ['the parent who recorded the payment, on the number they typed on the website, else the guardian\'s phone', 'students'],
+            'extras_parent' => ['the parent who filled in the bill, on the number they opened the account with on the website, else the guardian\'s phone', 'students'],
+            'cleared_parent' => ['the parent of each student cleared to report, on the guardian\'s phone', 'students'],
+            'form_one_registered' => ['the parent who sent the joining form, on the custodian\'s phone from the form', 'form_one'],
+            'form_one_changed' => ['the parent of that Form One bill, on the custodian\'s phone from the joining form', 'form_one'],
+            'form_one_message' => ['the parent of that Form One bill, on the custodian\'s phone from the joining form', 'form_one'],
+            'admitted'     => ['the parent of the student admitted, on the custodian\'s phone from the joining form', 'form_one'],
+        ];
+        $parentLists = ['students' => 'Students', 'form_one' => 'Form One registrations'];
     @endphp
 
     <form method="POST" action="{{ route('sms.automatic.save') }}">
@@ -82,6 +97,18 @@
                                             @endif
                                         </div>
                                         <div class="text-muted small">{!! $help !!}</div>
+                                        @if(isset($parentWho[$key]))
+                                            @php
+                                                [$who, $list] = $parentWho[$key];
+                                                $rows = $parentNumbers[$list];
+                                                $valid = $rows->whereNotNull('phone')->count();
+                                            @endphp
+                                            <div class="small mt-1">
+                                                <span class="font-weight-bold">Told now:</span> {{ $who }}.
+                                                {{ $valid }} of {{ $rows->count() }} {{ strtolower($parentLists[$list]) }} have a valid number{!! $valid < $rows->count() ? '<span class="text-danger">, '.($rows->count() - $valid).' without</span>' : '' !!}.
+                                                <a href="#parents-{{ $list }}">See the names and numbers</a>
+                                            </div>
+                                        @endif
                                         <div class="border rounded bg-light p-2 mt-2 small preview" data-key="{{ $key }}">{{ $previews[$key] }}</div>
                                         @if($key === 'fee_reminder')
                                             <div class="border rounded bg-light p-2 mt-1 small">{{ $previews['fee_due'] }}</div>
@@ -133,6 +160,13 @@
                                                           placeholder="0713 000 000 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('payment_numbers', collect((array) $settings['payment_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
                                                 @error('payment_numbers')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                                 <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10. Each one costs an SMS for every website payment.</div>
+                                                <div class="text-muted mt-1">
+                                                    @if($paymentPeople->isEmpty())
+                                                        Also told now: nobody.
+                                                    @else
+                                                        Also told now, for every website payment: {{ $told($paymentPeople) }}.
+                                                    @endif
+                                                </div>
                                             </div>
                                         @endif
                                         @if($key === 'form_one_staff')
@@ -320,6 +354,41 @@
                             </li>
                         @endforeach
                         </ul>
+                    </div>
+                </div>
+
+                <div class="card card-outline card-secondary">
+                    <div class="card-header"><h3 class="card-title">Parents' numbers</h3></div>
+                    <div class="card-body small">
+                        <p class="text-muted mb-2">Parent SMS go to the guardian's phone on the student's record (Students → Edit, or the guardian's page). Parents without a valid mobile number are listed first: they get no SMS until it is added.</p>
+                        @foreach($parentLists as $list => $title)
+                            @php
+                                $rows = $parentNumbers[$list];
+                                $missing = $rows->whereNull('phone')->count();
+                            @endphp
+                            <details id="parents-{{ $list }}" class="mb-2">
+                                <summary class="font-weight-bold">{{ $title }}: {{ $rows->count() - $missing }} of {{ $rows->count() }} parents can be texted{!! $missing ? '<span class="text-danger">, '.$missing.' without a valid number</span>' : '' !!}</summary>
+                                @if($rows->isEmpty())
+                                    <div class="text-muted mt-1">None.</div>
+                                @else
+                                    <div class="table-responsive mt-2" style="max-height: 420px; overflow-y: auto;">
+                                        <table class="table table-sm table-striped mb-0">
+                                            <thead><tr><th>Student</th><th>Class</th><th>Parent</th><th>Number texted</th></tr></thead>
+                                            <tbody>
+                                            @foreach($rows as $row)
+                                                <tr>
+                                                    <td>{{ $row['student'] }} <span class="text-muted">{{ $row['ref'] }}</span></td>
+                                                    <td>{{ $row['class'] ?? '–' }}</td>
+                                                    <td>{{ $row['parent'] ?? 'No guardian' }}</td>
+                                                    <td>{!! $row['phone'] ? e($row['phone']) : '<span class="text-danger">No valid number</span>' !!}</td>
+                                                </tr>
+                                            @endforeach
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                @endif
+                            </details>
+                        @endforeach
                     </div>
                 </div>
             </div>

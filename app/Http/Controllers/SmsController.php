@@ -87,6 +87,11 @@ class SmsController extends Controller
         $formOneStaff = ParentSms::formOneStaff($school);
         $extrasStaff = ParentSms::extrasStaff($school);
         $bankStaff = ParentSms::bankStaff($school);
+        $parentNumbers = ParentSms::parentNumbers($school);
+        // The people listed under "Also tell" of the website payment alert, as they are texted.
+        $paymentPeople = collect((array) $settings['payment_numbers'])
+            ->map(fn ($p) => ['phone' => ParentSms::firstPhone($p['phone'] ?? ''), 'name' => trim((string) ($p['name'] ?? ''))])
+            ->filter(fn ($p) => $p['phone'])->values();
         // Staff in the roles ticked who are not texted for want of a valid mobile number.
         $noPhone = [
             'admitted' => ParentSms::staffWithoutPhone($school, (array) $settings['admitted_roles']),
@@ -107,7 +112,7 @@ class SmsController extends Controller
         $clearedWaiting = ParentSms::clearedWaiting($school);
         $clearedReport = ParentSms::clearedReport($school);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'extrasStaff', 'noPhone', 'bankStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'extrasStaff', 'noPhone', 'bankStaff', 'parentNumbers', 'paymentPeople', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
     }
 
     public function saveAutomatic(Request $request)
