@@ -142,6 +142,9 @@
                     <div class="col-md-12">
                         <div class="form-group">
                             <label>Roles</label>
+                            @unless($staff->user)
+                                <div class="alert alert-warning py-2 small">This staff member has no login account, so roles cannot be saved and SMS sent to a role (SMS → Automatic SMS) do not reach them. Add them as staff with an email to give them an account, or list their phone under "Other people to tell".</div>
+                            @endunless
                             <div class="row">
                                 @foreach($roles as $role)
                                     <div class="col-md-3">

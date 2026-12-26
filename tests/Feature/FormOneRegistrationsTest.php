@@ -611,6 +611,55 @@ class FormOneRegistrationsTest extends TestCase
         $this->assertSame('0764001303', $brown->fresh()->phone);
     }
 
+    public function test_role_sms_find_each_persons_number_and_name_those_without_one(): void
+    {
+        $office = $this->staff('Admin', ['view students', 'send sms']);
+        $department = \App\Models\Department::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => 'Administration']);
+        $record = fn (User $u, ?string $phone) => \App\Models\Staff::withoutGlobalScope('school')->forceCreate([
+            'school_id' => $this->school->id, 'user_id' => $u->id, 'first_name' => $u->first_name ?? 'A', 'last_name' => $u->last_name ?? 'B',
+            'email' => $u->email, 'phone' => $phone, 'department_id' => $department->id, 'role' => 'Staff', 'basic_salary' => 0, 'hire_date' => '2020-01-01',
+        ]);
+        // Two numbers in one field: the first valid one.
+        $record($this->staff('Principal', [], ['name' => 'Brown Bukuku', 'phone' => null]), '0764 001 303 / 0682 662 122');
+        // No valid number on the staff record: the account's.
+        $record($this->staff('Principal', [], ['name' => 'Second Master', 'phone' => '0713 000 999']), '022 211 0000');
+        // No valid number anywhere: named on the page, not texted.
+        $record($this->staff('Principal', [], ['name' => 'Bursar Nophone', 'phone' => null]), '0764 00');
+        $this->staff('Principal', [], ['name' => 'Account Only', 'phone' => '']);
+        // Another school's staff and the platform owner are never picked.
+        $other = School::create(['name' => 'Other School', 'slug' => 'other', 'subscription_status' => 'active', 'plan' => 'pro']);
+        User::factory()->create(['school_id' => $other->id, 'phone' => '0713 000 333'])->assignRole('Principal');
+        User::factory()->create(['school_id' => null, 'is_super_admin' => true, 'phone' => '0713 000 444'])->assignRole('Principal');
+
+        $this->school->update(['sms_settings' => ['form_one_staff' => true, 'form_one_roles' => ['Principal'], 'language' => 'sw']]);
+        $school = $this->school->fresh();
+        $this->assertSame([['phone' => '0764 001 303', 'name' => 'Brown Bukuku'], ['phone' => '0713 000 999', 'name' => 'Second Master']], ParentSms::formOneStaff($school)->all());
+        $this->assertSame(['Bursar Nophone', 'Account Only'], ParentSms::staffWithoutPhone($school, ['Principal'])->all());
+
+        $this->send($this->form(['notify' => true]))->assertCreated();
+        $this->assertSame(['255764001303,255713000999'], collect($this->texts())->pluck('to')->all());
+
+        $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
+            ->assertSee('Told now: Brown Bukuku (0764 001 303), Second Master (0713 000 999).', false)
+            ->assertSee('Not told, no valid mobile number on Staff → Edit: Bursar Nophone, Account Only.', false)
+            ->assertDontSee('0764 001 303 Head of school', false);
+    }
+
+    public function test_the_treasurer_stand_in_for_a_bank_is_from_this_school(): void
+    {
+        User::factory()->create(['name' => 'Platform Owner', 'phone' => '0713 000 444', 'school_id' => null, 'is_super_admin' => true])->assignRole(Role::findOrCreate('treasurer', 'web'));
+        $other = School::create(['name' => 'Other School', 'slug' => 'other', 'subscription_status' => 'active', 'plan' => 'pro']);
+        User::factory()->create(['school_id' => $other->id, 'phone' => '0713 000 333', 'fee_bank' => 'nmb'])->assignRole('treasurer');
+        $this->staff('treasurer', [], ['name' => 'Treasurer One', 'phone' => '0755 000 002']);
+
+        app()->instance('currentSchool', $this->school);
+        try {
+            $this->assertSame([['phone' => '0755 000 002', 'name' => 'Treasurer One']], ParentSms::bankAccountants('nmb')->all());
+        } finally {
+            app()->forgetInstance('currentSchool');
+        }
+    }
+
     public function test_fee_reminders_leave_registrations_out(): void
     {
         $this->school->update(['sms_settings' => ['fee_reminder' => true, 'reminder_days' => 3, 'language' => 'sw']]);
