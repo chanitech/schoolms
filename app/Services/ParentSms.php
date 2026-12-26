@@ -899,6 +899,48 @@ class ParentSms
     }
 
     /**
+     * The parents parent SMS go to, for SMS → Automatic SMS: every active
+     * student and every Form One registration with the parent (guardian)
+     * and the number texted, those without a valid mobile number first.
+     *
+     * @return array{students: Collection, form_one: Collection} rows of
+     *         ['student', 'ref', 'class', 'parent', 'phone' (null: none valid)]
+     */
+    public static function parentNumbers(School $school): array
+    {
+        $bound = app()->bound('currentSchool');
+        if (! $bound) app()->instance('currentSchool', $school);
+        try {
+            $rows = fn ($query) => $query->with(['guardian:id,first_name,last_name,phone', 'class:id,name'])->get()
+                ->map(fn (Student $s) => [
+                    'student' => self::shortName($s),
+                    'ref' => $s->admission_no ?: $s->form_one_reference,
+                    'class' => $s->class?->name,
+                    'parent' => $s->guardian ? self::shortName($s->guardian) : null,
+                    'phone' => self::displayPhone(self::firstPhone($s->guardian?->phone)),
+                ])
+                ->sortBy(fn ($r) => [$r['phone'] ? 1 : 0, (string) $r['class'], $r['student']])
+                ->values();
+
+            return [
+                'students' => $rows(Student::query()->where('students.status', 'active')),
+                'form_one' => $rows(Student::registrations()),
+            ];
+        } finally {
+            if (! $bound) app()->forgetInstance('currentSchool');
+        }
+    }
+
+    /** "0713 000 000": a number as staff read it (null stays null). */
+    public static function displayPhone(?string $phone): ?string
+    {
+        if (! $phone) return null;
+        $local = \App\Support\PhoneNumber::local($phone) ?? $phone;
+
+        return preg_replace('/^(0\d{3})(\d{3})(\d{3})$/', '$1 $2 $3', $local);
+    }
+
+    /**
      * Each bank's accountants (Staff → Edit → Fees bank) for SMS → Automatic
      * SMS: who gets the new website payment alert and on which number, who
      * has no valid number, and whether a treasurer stands in.
