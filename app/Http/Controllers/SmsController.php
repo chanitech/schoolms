@@ -85,6 +85,7 @@ class SmsController extends Controller
         $roles = $this->staffRoles();
         $admissionStaff = ParentSms::admissionStaff((array) $settings['admitted_roles']);
         $formOneStaff = ParentSms::formOneStaff($school);
+        $extrasStaff = ParentSms::extrasStaff($school);
 
         // The weekly summary with this school's real figures, and who gets it.
         $previews['weekly_summary'] = WeeklyFeesSummary::message(WeeklyFeesSummary::figures($school), $settings['language'], null);
@@ -97,7 +98,7 @@ class SmsController extends Controller
         $clearedWaiting = ParentSms::clearedWaiting($school);
         $clearedReport = ParentSms::clearedReport($school);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'extrasStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
     }
 
     public function saveAutomatic(Request $request)
@@ -125,6 +126,9 @@ class SmsController extends Controller
             'form_one_roles.*' => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
             // One person per line: phone, then name (no ShulePRO account needed).
             'form_one_numbers' => 'nullable|string|max:2000',
+            'extras_roles'     => 'nullable|array',
+            'extras_roles.*'   => ['string', \Illuminate\Validation\Rule::in($this->staffRoles()->all())],
+            'extras_numbers'   => 'nullable|string|max:2000',
             'payment_numbers' => 'nullable|string|max:2000',
         ], [
             'sender_id.regex' => 'The sender name can only have letters, digits and spaces (up to 11).',
@@ -133,6 +137,10 @@ class SmsController extends Controller
         $numbers = $this->formOneNumbers((string) ($data['form_one_numbers'] ?? ''));
         if (is_string($numbers)) {
             return back()->withInput()->withErrors(['form_one_numbers' => $numbers]);
+        }
+        $extrasNumbers = $this->formOneNumbers((string) ($data['extras_numbers'] ?? ''));
+        if (is_string($extrasNumbers)) {
+            return back()->withInput()->withErrors(['extras_numbers' => $extrasNumbers]);
         }
         $paymentNumbers = $this->formOneNumbers((string) ($data['payment_numbers'] ?? ''));
         if (is_string($paymentNumbers)) {
@@ -157,6 +165,8 @@ class SmsController extends Controller
             'form_one_changed' => $request->boolean('form_one_changed'),
             'form_one_message' => $request->boolean('form_one_message'),
             'extras_staff' => $request->boolean('extras_staff'),
+            'extras_roles' => array_values($data['extras_roles'] ?? []),
+            'extras_numbers' => $extrasNumbers,
             'extras_parent' => $request->boolean('extras_parent'),
             'admitted'      => $request->boolean('admitted'),
             'admitted_staff' => $request->boolean('admitted_staff'),

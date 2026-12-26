@@ -195,6 +195,23 @@ class FeeExtrasTest extends TestCase
         $this->assertSame(4, \App\Models\SmsLog::withoutGlobalScope('school')->where('category', 'extras_staff')->count());   // one row per person
     }
 
+    public function test_form_two_and_up_bills_go_to_their_own_people_once_chosen(): void
+    {
+        config(['services.beem.api_key' => 'test-key', 'services.beem.secret_key' => 'test-secret', 'services.beem.sender_id' => 'KASS']);
+        \Illuminate\Support\Facades\Http::fake(['apisms.beem.africa/*' => \Illuminate\Support\Facades\Http::response(['successful' => true, 'request_id' => 77, 'code' => 100, 'message' => 'Message Submitted Successfully'])]);
+        $this->school->update(['sms_settings' => [
+            'extras_staff' => true, 'form_one_roles' => ['treasurer'], 'form_one_numbers' => [['phone' => '0713 000 999', 'name' => 'Second master']],
+            'extras_roles' => [], 'extras_numbers' => [['phone' => '0764 001 303', 'name' => 'Brown O. Bukuku']], 'language' => 'sw',
+        ]]);
+        $treasurer = User::factory()->create(['school_id' => $this->school->id, 'phone' => '0755 000 002', 'name' => 'Treasurer One']);
+        $treasurer->assignRole(Role::findOrCreate('treasurer', 'web'));
+
+        $this->choose($this->bus())->assertOk();
+        $sent = \Illuminate\Support\Facades\Http::recorded(fn ($request) => str_ends_with($request->url(), '/v1/send'))->values();
+        $this->assertCount(1, $sent);
+        $this->assertSame(['255764001303'], collect($sent[0][0]['recipients'])->pluck('dest_addr')->all());
+    }
+
     public function test_the_parent_gets_the_new_bill_like_a_form_one_parent(): void
     {
         config(['services.beem.api_key' => 'test-key', 'services.beem.secret_key' => 'test-secret', 'services.beem.sender_id' => 'KASS']);

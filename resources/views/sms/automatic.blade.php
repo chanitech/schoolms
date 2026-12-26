@@ -44,7 +44,7 @@
                         'form_one_registered' => ['fas fa-file-invoice', 'New Form One bill → parent', 'When a parent sends the joining form on the school website, they get one SMS with the bill total and the link to "Find my bill". Bills moved from the website\'s old records and later edits send nothing. The school website sends no SMS of its own: every Form One SMS is switched on here.'],
                         'form_one_staff' => ['fas fa-user-plus', 'New Form One bill → staff', 'The staff in the roles ticked below and the other people listed (for example the head of school) get one SMS for each new bill, with how many have registered for the year so far. A staff member\'s phone comes from their account or staff record.'],
                         'extras_parent' => ['fas fa-file-invoice-dollar', 'New bill from the school website (Form Two and up) → parent', 'When the parent of a continuing student fills the bill form on the school website (school fees for the first term only or the whole year, and the school bus, shop items and pocket money), they get one SMS like the Form One parent: what is on the bill, the total, and the link to the website\'s fees page. It goes to the number they opened the account with on the website. A later change sends "imebadilishwa" with the new total; removing something sends nothing, and the same bill is not texted twice. When they pay, the bank\'s accountant is told by "New website payment".'],
-                        'extras_staff' => ['fas fa-bus', 'New bill from the school website (Form Two and up) → staff', 'When the parent of a continuing student fills the bill form on the school website, the same people as "New Form One bill → staff" (the roles ticked and the other people listed there) get one SMS with the fees chosen (first term or whole year), the bus, shop and pocket money, and the total. A later change sends "imebadilishwa"; removing something sends nothing, and the same bill is not texted twice.'],
+                        'extras_staff' => ['fas fa-bus', 'New bill from the school website (Form Two and up) → staff', 'When the parent of a continuing student fills the bill form on the school website, the staff in the roles ticked below and the other people listed (for example the head of school) get one SMS with the fees chosen (first term or whole year), the bus, shop and pocket money, a credit or debt from last year, and the total. A later change sends "imebadilishwa"; removing something sends nothing, and the same bill is not texted twice. A staff member\'s phone comes from their account or staff record.'],
                         'form_one_changed' => ['fas fa-exchange-alt', 'Form One bill changed by the school → parent', 'When the treasurer changes a bill between the first term only and the whole year on the school website, the parent gets the new total and balance. A parent who adds the second term themselves is not texted.'],
                         'form_one_message' => ['fas fa-comment-dots', 'Message on a Form One bill → parent', 'When staff write a message to the parent on the school website\'s bill page, the parent gets it by SMS. A message longer than one SMS is not cut: the parent gets a short note to read it on the bill page. The preview uses a sample message.'],
                         'admitted'     => ['fas fa-user-check', 'Form One student admitted → parent', 'When the school admits a Form One registration (Students Management → Form One registrations → Admit), the parent gets the class and the admission number.'],
@@ -125,12 +125,41 @@
                                                 <textarea name="form_one_numbers" id="form_one_numbers" rows="2" class="form-control form-control-sm @error('form_one_numbers') is-invalid @enderror"
                                                           placeholder="0764 001 303 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('form_one_numbers', collect((array) $settings['form_one_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
                                                 @error('form_one_numbers')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                                                <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10. The same people get "New bill from the school website (Form Two and up) → staff" when it is on.</div>
+                                                <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10.</div>
                                                 <div class="text-muted mt-1">
                                                     @if($formOneStaff->isEmpty())
                                                         Nobody with a phone in these roles or in the list, so nobody is told yet.
                                                     @else
                                                         Told now: {{ $formOneStaff->map(fn ($p) => $p['name'] ?: $p['phone'])->implode(', ') }}.
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+                                        @if($key === 'extras_staff')
+                                            @php
+                                                $extrasRoles = (array) old('extras_roles', (array) ($settings['extras_roles'] ?? $settings['form_one_roles']));
+                                            @endphp
+                                            <div class="mt-2 small">
+                                                <div class="font-weight-bold mb-1">Roles to tell</div>
+                                                @forelse($roles as $role)
+                                                    <div class="custom-control custom-checkbox custom-control-inline">
+                                                        <input type="checkbox" class="custom-control-input" id="xrole-{{ $loop->index }}" name="extras_roles[]" value="{{ $role }}"
+                                                               {{ in_array($role, $extrasRoles, true) ? 'checked' : '' }} {{ $canEdit ? '' : 'disabled' }}>
+                                                        <label class="custom-control-label" for="xrole-{{ $loop->index }}">{{ $role }}</label>
+                                                    </div>
+                                                @empty
+                                                    <span class="text-muted">No staff roles yet.</span>
+                                                @endforelse
+                                                <label for="extras_numbers" class="font-weight-bold mt-2 mb-1 d-block">Other people to tell <span class="font-weight-normal text-muted">(no ShulePRO account needed)</span></label>
+                                                <textarea name="extras_numbers" id="extras_numbers" rows="2" class="form-control form-control-sm @error('extras_numbers') is-invalid @enderror"
+                                                          placeholder="0764 001 303 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('extras_numbers', collect((array) ($settings['extras_numbers'] ?? $settings['form_one_numbers']))->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
+                                                @error('extras_numbers')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                                <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10.</div>
+                                                <div class="text-muted mt-1">
+                                                    @if($extrasStaff->isEmpty())
+                                                        Nobody with a phone in these roles or in the list, so nobody is told yet.
+                                                    @else
+                                                        Told now: {{ $extrasStaff->map(fn ($p) => $p['name'] ?: $p['phone'])->implode(', ') }}.
                                                     @endif
                                                 </div>
                                             </div>

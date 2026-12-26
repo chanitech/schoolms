@@ -51,7 +51,9 @@ class ParentSms
         'form_one_numbers' => [],       // [['phone' => '0764 001 303', 'name' => 'Head of school'], ...]: no staff account needed
         'form_one_changed' => false,    // the school changed a Form One bill (first term / whole year): the parent
         'form_one_message' => false,    // staff wrote a message on the website's Form One bill: the parent
-        'extras_staff' => false,        // a continuing student's bus, shop or pocket money chosen on the website: the people of form_one_staff
+        'extras_staff' => false,        // a continuing student's bill filled in on the website: the staff in extras_roles and the people in extras_numbers
+        'extras_roles' => null,         // null (never saved): the same as form_one_roles
+        'extras_numbers' => null,       // null (never saved): the same as form_one_numbers
         'extras_parent' => false,       // ...and the parent who chose them
         'admitted'      => false,  // a Form One registration admitted: the parent
         'admitted_staff' => false, // ...and the staff in admitted_roles
@@ -1016,8 +1018,8 @@ class ParentSms
                 ], $link), 'extras_parent', $student->guardian ? self::shortName($student->guardian) : null, $key.$hash)['sent'];
             }
 
-            // The people told of new Form One bills.
-            $recipients = $s['extras_staff'] ? self::formOneStaff($school) : collect();
+            // The people chosen under "New bill from the school website (Form Two and up) → staff".
+            $recipients = $s['extras_staff'] ? self::extrasStaff($school) : collect();
             $key = "extras_staff:{$student->id}:{$year}:";
             if ($recipients->isNotEmpty() && ! $this->alreadySent($key.$hash)) {
                 $sent += $this->sms->sendBulk($recipients->all(), self::extrasText($t, $this->sentBefore($key) ? 'extras_staff_changed' : 'extras_staff', $amounts, [
@@ -1205,13 +1207,34 @@ class ParentSms
     public static function formOneStaff(School $school): Collection
     {
         $s = self::settings($school);
+
+        return self::staffAndPeople($school, (array) $s['form_one_roles'], (array) $s['form_one_numbers']);
+    }
+
+    /**
+     * The people told of each continuing student's bill made on the website
+     * (Form Two and up): their own roles and numbers, or, until those are
+     * saved once, the same people as for Form One.
+     *
+     * @return Collection<int, array{phone:string, name:string}>
+     */
+    public static function extrasStaff(School $school): Collection
+    {
+        $s = self::settings($school);
+
+        return self::staffAndPeople($school, (array) ($s['extras_roles'] ?? $s['form_one_roles']), (array) ($s['extras_numbers'] ?? $s['form_one_numbers']));
+    }
+
+    /** Staff in these roles (phone from their account or staff record) and the people listed, each once. */
+    private static function staffAndPeople(School $school, array $roles, array $numbers): Collection
+    {
         $sms = app(SmsService::class);
-        $others = self::people((array) $s['form_one_numbers']);
+        $others = self::people($numbers);
 
         $bound = app()->bound('currentSchool');
         if (! $bound) app()->instance('currentSchool', $school);
         try {
-            $staff = self::admissionStaff((array) $s['form_one_roles']);
+            $staff = self::admissionStaff($roles);
         } finally {
             if (! $bound) app()->forgetInstance('currentSchool');
         }
