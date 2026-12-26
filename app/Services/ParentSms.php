@@ -44,11 +44,11 @@ class ParentSms
         'fee_reminder'  => false,
         'not_accepted'  => false,
         'accountant_alert' => false,
-        'payment_numbers' => [],        // also told of each website payment: [['phone' => '0764 001 303', 'name' => 'Head of school'], ...]
+        'payment_numbers' => [],        // also told of each website payment: [['phone' => '0713 000 000', 'name' => 'Head of school'], ...]
         'form_one_registered' => false, // a Form One bill made on the school website: the parent
         'form_one_staff' => false,      // ...and the staff in form_one_roles and the people in form_one_numbers
         'form_one_roles' => ['treasurer'],
-        'form_one_numbers' => [],       // [['phone' => '0764 001 303', 'name' => 'Head of school'], ...]: no staff account needed
+        'form_one_numbers' => [],       // [['phone' => '0713 000 000', 'name' => 'Head of school'], ...]: no staff account needed
         'form_one_changed' => false,    // the school changed a Form One bill (first term / whole year): the parent
         'form_one_message' => false,    // staff wrote a message on the website's Form One bill: the parent
         'extras_staff' => false,        // a continuing student's bill filled in on the website: the staff in extras_roles and the people in extras_numbers
@@ -305,7 +305,27 @@ class ParentSms
 
         $staffPhone = $user->relationLoaded('staff') ? $user->staff?->phone : $user->staff()->value('phone');
 
-        return trim((string) $staffPhone) !== '' ? $staffPhone : ($user->phone ?: null);
+        return self::firstPhone($staffPhone) ?? self::firstPhone($user->phone);
+    }
+
+    /**
+     * The first valid mobile number in a phone field, which may hold more
+     * than one ("0713 000 000 / 0754 000 000"); null when none is valid
+     * (empty, a landline, a number cut short).
+     */
+    public static function firstPhone(?string $field): ?string
+    {
+        $field = trim((string) $field);
+        if ($field === '') return null;
+
+        $sms = app(SmsService::class);
+        if ($sms->normalizePhone($field)) return $field;
+
+        foreach (preg_split('#\s*(?:[/,;|&]|\bor\b|\bau\b)\s*#i', $field) as $part) {
+            if ($sms->normalizePhone($part)) return trim($part);
+        }
+
+        return null;
     }
 
     /**
@@ -782,17 +802,20 @@ class ParentSms
      */
     public static function bankAccountants(?string $bank): Collection
     {
+        // The open school's own staff only (the school scope also lets platform super admins through).
+        $schoolId = app()->bound('currentSchool') ? app('currentSchool')->id : null;
+        $ofSchool = fn ($q) => $q->when($schoolId, fn ($q) => $q->where('users.school_id', $schoolId));
         $people = $bank
-            ? User::where('fee_bank', $bank)->with('staff')->get()
+            ? User::where('fee_bank', $bank)->tap($ofSchool)->with('staff')->orderBy('users.id')->get()
             : collect();
         $withPhone = fn (Collection $users) => $users
             ->map(fn (User $u) => ['phone' => self::staffPhone($u), 'name' => trim($u->name ?: self::shortName($u))])
-            ->filter(fn ($r) => app(SmsService::class)->normalizePhone($r['phone']))
-            ->unique('phone')->values();
+            ->filter(fn ($r) => $r['phone'])
+            ->unique(fn ($r) => app(SmsService::class)->normalizePhone($r['phone']))->values();
 
         $found = $withPhone($people);
         if ($found->isEmpty()) {
-            $treasurers = User::whereHas('roles', fn ($q) => $q->whereIn('name', ['treasurer', 'chief-accountant']))->with('staff')->get();
+            $treasurers = User::whereHas('roles', fn ($q) => $q->whereIn('name', ['treasurer', 'chief-accountant']))->tap($ofSchool)->with('staff')->orderBy('users.id')->get();
             $found = $withPhone($treasurers)->take(1);
         }
 
@@ -867,6 +890,40 @@ class ParentSms
      */
     public static function admissionStaff(array $roles, ?User $except = null): Collection
     {
+        $sms = app(SmsService::class);
+
+        return self::roleUsers($roles, $except)
+            ->filter(fn ($r) => $r['phone'])
+            ->unique(fn ($r) => $sms->normalizePhone($r['phone']))
+            ->values();
+    }
+
+    /**
+     * Staff in these roles who get no SMS: neither their staff record
+     * (Staff → Edit) nor their account has a valid mobile number. Shown on
+     * SMS → Automatic SMS so nobody is left out without the school knowing.
+     *
+     * @return Collection<int, string> names
+     */
+    public static function staffWithoutPhone(School $school, array $roles): Collection
+    {
+        $bound = app()->bound('currentSchool');
+        if (! $bound) app()->instance('currentSchool', $school);
+        try {
+            return self::roleUsers($roles)->filter(fn ($r) => ! $r['phone'])->pluck('name')->values();
+        } finally {
+            if (! $bound) app()->forgetInstance('currentSchool');
+        }
+    }
+
+    /**
+     * Everyone of the open school with one of these roles, with the number
+     * they are texted on (null when they have none).
+     *
+     * @return Collection<int, array{phone:?string, name:string}>
+     */
+    private static function roleUsers(array $roles, ?User $except = null): Collection
+    {
         if ($roles === []) return collect();
 
         $school = app()->bound('currentSchool') ? app('currentSchool') : null;
@@ -876,10 +933,8 @@ class ParentSms
         return User::whereHas('roles', fn ($q) => $q->whereIn('name', $roles))
             ->where('users.school_id', $school->id)
             ->when($except, fn ($q) => $q->where('users.id', '!=', $except->id))
-            ->with('staff')->get()
-            ->map(fn (User $u) => ['phone' => self::staffPhone($u), 'name' => trim($u->name ?: self::shortName($u))])
-            ->filter(fn ($r) => app(SmsService::class)->normalizePhone($r['phone']))
-            ->unique('phone')->values();
+            ->with('staff')->orderBy('users.id')->get()
+            ->map(fn (User $u) => ['phone' => self::staffPhone($u), 'name' => trim($u->name ?: self::shortName($u))]);
     }
 
     /** A parent recorded a payment on the school website: tell the bank's accountant. */

@@ -29,7 +29,7 @@
 
     @php
         $canEdit = auth()->user()->hasAnyRole(['Admin', 'Principal']) || auth()->user()->is_super_admin;
-        // "Brown Bukuku (0764 001 303)": the number each person is texted on.
+        // "Asha Mussa (0713 000 000)": the number each person is texted on.
         $told = fn ($people) => collect($people)->map(function ($p) {
             $local = \App\Support\PhoneNumber::local($p['phone'] ?? '') ?? ($p['phone'] ?? '');
             $local = preg_replace('/^(0\d{3})(\d{3})(\d{3})$/', '$1 $2 $3', $local);
@@ -106,6 +106,9 @@
                                                     @else
                                                         Told now: {{ $told($admissionStaff) }}.
                                                     @endif
+                                                    @if($noPhone['admitted']->isNotEmpty())
+                                                        <div class="text-danger">Not told, no valid mobile number on Staff → Edit: {{ $noPhone['admitted']->implode(', ') }}.</div>
+                                                    @endif
                                                 </div>
                                             </div>
                                         @endif
@@ -113,7 +116,7 @@
                                             <div class="mt-2 small">
                                                 <label for="payment_numbers" class="font-weight-bold mb-1 d-block">Also tell <span class="font-weight-normal text-muted">(no ShulePRO account needed)</span></label>
                                                 <textarea name="payment_numbers" id="payment_numbers" rows="2" class="form-control form-control-sm @error('payment_numbers') is-invalid @enderror"
-                                                          placeholder="0764 001 303 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('payment_numbers', collect((array) $settings['payment_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
+                                                          placeholder="0713 000 000 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('payment_numbers', collect((array) $settings['payment_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
                                                 @error('payment_numbers')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                                 <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10. Each one costs an SMS for every website payment.</div>
                                             </div>
@@ -132,7 +135,7 @@
                                                 @endforelse
                                                 <label for="form_one_numbers" class="font-weight-bold mt-2 mb-1 d-block">Other people to tell <span class="font-weight-normal text-muted">(no ShulePRO account needed)</span></label>
                                                 <textarea name="form_one_numbers" id="form_one_numbers" rows="2" class="form-control form-control-sm @error('form_one_numbers') is-invalid @enderror"
-                                                          placeholder="0764 001 303 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('form_one_numbers', collect((array) $settings['form_one_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
+                                                          placeholder="0713 000 000 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('form_one_numbers', collect((array) $settings['form_one_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
                                                 @error('form_one_numbers')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                                 <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10.</div>
                                                 <div class="text-muted mt-1">
@@ -140,6 +143,9 @@
                                                         Nobody with a phone in these roles or in the list, so nobody is told yet.
                                                     @else
                                                         Told now: {{ $told($formOneStaff) }}.
+                                                    @endif
+                                                    @if($noPhone['form_one']->isNotEmpty())
+                                                        <div class="text-danger">Not told, no valid mobile number on Staff → Edit: {{ $noPhone['form_one']->implode(', ') }}.</div>
                                                     @endif
                                                 </div>
                                             </div>
@@ -161,7 +167,7 @@
                                                 @endforelse
                                                 <label for="extras_numbers" class="font-weight-bold mt-2 mb-1 d-block">Other people to tell <span class="font-weight-normal text-muted">(no ShulePRO account needed)</span></label>
                                                 <textarea name="extras_numbers" id="extras_numbers" rows="2" class="form-control form-control-sm @error('extras_numbers') is-invalid @enderror"
-                                                          placeholder="0764 001 303 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('extras_numbers', collect((array) ($settings['extras_numbers'] ?? $settings['form_one_numbers']))->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
+                                                          placeholder="0713 000 000 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('extras_numbers', collect((array) ($settings['extras_numbers'] ?? $settings['form_one_numbers']))->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>
                                                 @error('extras_numbers')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                                 <div class="text-muted mt-1">One person per line: the phone, then the name. Up to 10.</div>
                                                 <div class="text-muted mt-1">
@@ -169,6 +175,9 @@
                                                         Nobody with a phone in these roles or in the list, so nobody is told yet.
                                                     @else
                                                         Told now: {{ $told($extrasStaff) }}.
+                                                    @endif
+                                                    @if($noPhone['extras']->isNotEmpty())
+                                                        <div class="text-danger">Not told, no valid mobile number on Staff → Edit: {{ $noPhone['extras']->implode(', ') }}.</div>
                                                     @endif
                                                 </div>
                                             </div>
@@ -221,6 +230,9 @@
                                                     @else
                                                         Told: {{ $told($clearedStaff) }}.
                                                     @endif
+                                                    @if($noPhone['cleared']->isNotEmpty())
+                                                        <div class="text-danger">Not told, no valid mobile number on Staff → Edit: {{ $noPhone['cleared']->implode(', ') }}.</div>
+                                                    @endif
                                                 </div>
                                                 <div class="form-inline mt-2">
                                                     <label class="mr-2" for="cleared_day">Send on</label>
@@ -257,6 +269,9 @@
                                                         Nobody in these roles has a phone on their staff record, so nobody is told yet.
                                                     @else
                                                         Told every week ({{ $summaryStaff->count() }} SMS a week): {{ $told($summaryStaff) }}.
+                                                    @endif
+                                                    @if($noPhone['summary']->isNotEmpty())
+                                                        <div class="text-danger">Not told, no valid mobile number on Staff → Edit: {{ $noPhone['summary']->implode(', ') }}.</div>
                                                     @endif
                                                 </div>
                                                 @php

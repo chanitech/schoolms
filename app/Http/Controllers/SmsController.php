@@ -86,6 +86,14 @@ class SmsController extends Controller
         $admissionStaff = ParentSms::admissionStaff((array) $settings['admitted_roles']);
         $formOneStaff = ParentSms::formOneStaff($school);
         $extrasStaff = ParentSms::extrasStaff($school);
+        // Staff in the roles ticked who are not texted for want of a valid mobile number.
+        $noPhone = [
+            'admitted' => ParentSms::staffWithoutPhone($school, (array) $settings['admitted_roles']),
+            'form_one' => ParentSms::staffWithoutPhone($school, (array) $settings['form_one_roles']),
+            'extras'   => ParentSms::staffWithoutPhone($school, (array) ($settings['extras_roles'] ?? $settings['form_one_roles'])),
+            'cleared'  => ParentSms::staffWithoutPhone($school, (array) $settings['cleared_roles']),
+            'summary'  => ParentSms::staffWithoutPhone($school, (array) $settings['summary_roles']),
+        ];
 
         // The weekly summary with this school's real figures, and who gets it.
         $previews['weekly_summary'] = WeeklyFeesSummary::message(WeeklyFeesSummary::figures($school), $settings['language'], null);
@@ -98,7 +106,7 @@ class SmsController extends Controller
         $clearedWaiting = ParentSms::clearedWaiting($school);
         $clearedReport = ParentSms::clearedReport($school);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'extrasStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'extrasStaff', 'noPhone', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
     }
 
     public function saveAutomatic(Request $request)
@@ -214,7 +222,7 @@ class SmsController extends Controller
     }
 
     /**
-     * "0764 001 303 Brown Bukuku" per line → [['phone' => ..., 'name' => ...]],
+     * "0713 000 000 Head of school" per line → [['phone' => ..., 'name' => ...]],
      * or what is wrong with a line.
      *
      * @return list<array{phone:string, name:string}>|string
@@ -226,7 +234,7 @@ class SmsController extends Controller
             $line = trim($line);
             if ($line === '') continue;
             if (! preg_match('/^(\+?[\d\s().-]{9,20})[\s,;:\-]*(\p{L}.*)?$/u', $line, $m) || ! $this->sms->normalizePhone($m[1])) {
-                return 'Line '.($i + 1).' ("'.\Illuminate\Support\Str::limit($line, 40).'") does not start with a valid Tanzanian phone number. Write the phone, then the name, for example: 0764 001 303 Head of school';
+                return 'Line '.($i + 1).' ("'.\Illuminate\Support\Str::limit($line, 40).'") does not start with a valid Tanzanian phone number. Write the phone, then the name, for example: 0713 000 000 Head of school';
             }
             $people[] = ['phone' => trim($m[1]), 'name' => trim($m[2] ?? '')];
         }
