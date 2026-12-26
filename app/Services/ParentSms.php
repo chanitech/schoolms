@@ -899,6 +899,36 @@ class ParentSms
     }
 
     /**
+     * Each bank's accountants (Staff → Edit → Fees bank) for SMS → Automatic
+     * SMS: who gets the new website payment alert and on which number, who
+     * has no valid number, and whether a treasurer stands in.
+     *
+     * @return array<string, array{bank:string, told:Collection, no_phone:Collection, stand_in:bool}>
+     */
+    public static function bankStaff(School $school): array
+    {
+        $bound = app()->bound('currentSchool');
+        if (! $bound) app()->instance('currentSchool', $school);
+        try {
+            $banks = [];
+            foreach (\App\Support\FeeBanks::all() as $code => $name) {
+                $accountants = User::where('fee_bank', $code)->where('users.school_id', $school->id)->with('staff')->orderBy('users.id')->get()
+                    ->map(fn (User $u) => ['phone' => self::staffPhone($u), 'name' => trim($u->name ?: self::shortName($u))]);
+                $banks[$code] = [
+                    'bank' => $name,
+                    'told' => self::bankAccountants($code),
+                    'no_phone' => $accountants->filter(fn ($r) => ! $r['phone'])->pluck('name')->values(),
+                    'stand_in' => $accountants->filter(fn ($r) => $r['phone'])->isEmpty(),
+                ];
+            }
+
+            return $banks;
+        } finally {
+            if (! $bound) app()->forgetInstance('currentSchool');
+        }
+    }
+
+    /**
      * Staff in these roles who get no SMS: neither their staff record
      * (Staff → Edit) nor their account has a valid mobile number. Shown on
      * SMS → Automatic SMS so nobody is left out without the school knowing.
