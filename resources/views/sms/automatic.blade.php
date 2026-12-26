@@ -114,6 +114,20 @@
                                         @endif
                                         @if($key === 'accountant_alert')
                                             <div class="mt-2 small">
+                                                <div class="font-weight-bold mb-1">Told now, by bank <span class="font-weight-normal text-muted">(Staff → Edit → Fees bank and phone)</span></div>
+                                                @foreach($bankStaff as $bank)
+                                                    <div class="text-muted">
+                                                        {{ $bank['bank'] }}:
+                                                        @if($bank['told']->isEmpty())
+                                                            nobody (no accountant or treasurer with a valid mobile number).
+                                                        @else
+                                                            {{ $told($bank['told']) }}{{ $bank['stand_in'] ? ', standing in as treasurer: no accountant of this bank has a valid number' : '' }}.
+                                                        @endif
+                                                        @if($bank['no_phone']->isNotEmpty())
+                                                            <span class="text-danger">Not told, no valid mobile number on Staff → Edit: {{ $bank['no_phone']->implode(', ') }}.</span>
+                                                        @endif
+                                                    </div>
+                                                @endforeach
                                                 <label for="payment_numbers" class="font-weight-bold mb-1 d-block">Also tell <span class="font-weight-normal text-muted">(no ShulePRO account needed)</span></label>
                                                 <textarea name="payment_numbers" id="payment_numbers" rows="2" class="form-control form-control-sm @error('payment_numbers') is-invalid @enderror"
                                                           placeholder="0713 000 000 Head of school" {{ $canEdit ? '' : 'disabled' }}>{{ old('payment_numbers', collect((array) $settings['payment_numbers'])->map(fn ($p) => trim(($p['phone'] ?? '').' '.($p['name'] ?? '')))->implode("\n")) }}</textarea>

@@ -86,6 +86,7 @@ class SmsController extends Controller
         $admissionStaff = ParentSms::admissionStaff((array) $settings['admitted_roles']);
         $formOneStaff = ParentSms::formOneStaff($school);
         $extrasStaff = ParentSms::extrasStaff($school);
+        $bankStaff = ParentSms::bankStaff($school);
         // Staff in the roles ticked who are not texted for want of a valid mobile number.
         $noPhone = [
             'admitted' => ParentSms::staffWithoutPhone($school, (array) $settings['admitted_roles']),
@@ -106,7 +107,7 @@ class SmsController extends Controller
         $clearedWaiting = ParentSms::clearedWaiting($school);
         $clearedReport = ParentSms::clearedReport($school);
 
-        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'extrasStaff', 'noPhone', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
+        return view('sms.automatic', compact('school', 'settings', 'previews', 'configured', 'counts', 'roles', 'admissionStaff', 'formOneStaff', 'extrasStaff', 'noPhone', 'bankStaff', 'summaryStaff', 'clearedStaff', 'clearedWaiting', 'clearedReport'));
     }
 
     public function saveAutomatic(Request $request)

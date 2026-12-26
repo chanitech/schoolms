@@ -660,6 +660,34 @@ class FormOneRegistrationsTest extends TestCase
         }
     }
 
+    public function test_the_sms_page_shows_each_banks_accountant_and_the_number_texted(): void
+    {
+        $office = $this->staff('Admin', ['view students', 'send sms']);
+        $department = \App\Models\Department::withoutGlobalScope('school')->create(['school_id' => $this->school->id, 'name' => 'Finance']);
+        // An old number on the account; two numbers on the staff record: the first is texted.
+        $john = $this->staff('accountant', [], ['name' => 'John Chagonja', 'phone' => '0767 750 542', 'fee_bank' => 'crdb']);
+        \App\Models\Staff::withoutGlobalScope('school')->forceCreate([
+            'school_id' => $this->school->id, 'user_id' => $john->id, 'first_name' => 'John', 'last_name' => 'Chagonja',
+            'email' => $john->email, 'phone' => '0752 569 470 / 0713 652 380', 'department_id' => $department->id, 'role' => 'Staff',
+            'basic_salary' => 0, 'hire_date' => '2020-01-01',
+        ]);
+        $this->staff('accountant', [], ['name' => 'Nophone Accountant', 'phone' => null, 'fee_bank' => 'nmb']);
+        $this->staff('treasurer', [], ['name' => 'Treasurer One', 'phone' => '0755 000 002']);
+
+        $banks = ParentSms::bankStaff($this->school->fresh());
+        $this->assertSame([['phone' => '0752 569 470', 'name' => 'John Chagonja']], $banks['crdb']['told']->all());
+        $this->assertFalse($banks['crdb']['stand_in']);
+        $this->assertSame([['phone' => '0755 000 002', 'name' => 'Treasurer One']], $banks['nmb']['told']->all());
+        $this->assertTrue($banks['nmb']['stand_in']);
+        $this->assertSame(['Nophone Accountant'], $banks['nmb']['no_phone']->all());
+
+        $this->actingAs($office)->get(route('sms.automatic'))->assertOk()
+            ->assertSee('John Chagonja (0752 569 470).', false)
+            ->assertSee('Treasurer One (0755 000 002), standing in as treasurer', false)
+            ->assertSee('Not told, no valid mobile number on Staff → Edit: Nophone Accountant.', false)
+            ->assertDontSee('0767 750 542', false);
+    }
+
     public function test_fee_reminders_leave_registrations_out(): void
     {
         $this->school->update(['sms_settings' => ['fee_reminder' => true, 'reminder_days' => 3, 'language' => 'sw']]);
