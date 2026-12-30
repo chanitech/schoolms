@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Services\ClearedToReportSms;
 use App\Services\FirstTermClearance;
 use App\Services\ParentSms;
+use App\Services\SmsRetry;
 use App\Services\WeeklyFeesSummary;
 use Closure;
 use Illuminate\Http\Request;
@@ -59,6 +60,13 @@ class SendDueSchoolSms
             ParentSms::tellClearedIfDue(app('currentSchool'));
         } catch (Throwable $e) {
             Log::warning('Cleared to report parent SMS could not be sent', ['school' => app('currentSchool')->id, 'error' => $e->getMessage()]);
+        }
+
+        try {
+            // SMS that never reached Beem (a passing network or DNS problem): send them again.
+            SmsRetry::resendIfDue(app('currentSchool'));
+        } catch (Throwable $e) {
+            Log::warning('Failed SMS could not be sent again', ['school' => app('currentSchool')->id, 'error' => $e->getMessage()]);
         }
     }
 }

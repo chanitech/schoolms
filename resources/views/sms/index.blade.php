@@ -59,6 +59,11 @@
                             @if($log->error_message)
                                 <div class="small text-muted">{{ $log->error_message }}</div>
                             @endif
+                            @if($log->status === 'failed' && ($resentAt[$log->id] ?? null))
+                                <div class="small text-success"><i class="fas fa-check mr-1"></i>Sent again {{ $resentAt[$log->id]->format('d.m.Y H:i') }}</div>
+                            @elseif(\App\Services\SmsRetry::willRetry($log))
+                                <div class="small text-info">The server could not reach Beem for a moment, so the message never left. It is sent again by itself the next time anyone opens ShulePRO (for {{ \App\Services\SmsRetry::WITHIN_HOURS }} hours).</div>
+                            @endif
                         </td>
                         <td class="small">{{ $log->sender->name ?? '—' }}</td>
                     </tr>

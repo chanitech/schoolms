@@ -336,6 +336,15 @@ class SmsController extends Controller
 
         $logs = $query->paginate(30)->withQueryString();
 
-        return view('sms.index', compact('logs'));
+        // For each failed row: when the same text later reached the same number.
+        $failed = $logs->getCollection()->where('status', 'failed');
+        $later = $failed->isEmpty() ? collect() : SmsLog::where('status', 'sent')
+            ->whereIn('recipient_phone', $failed->pluck('recipient_phone')->unique()->all())
+            ->where('created_at', '>=', $failed->min('created_at'))
+            ->get(['recipient_phone', 'message', 'created_at']);
+        $resentAt = $failed->mapWithKeys(fn ($log) => [$log->id => $later
+            ->first(fn ($s) => $s->recipient_phone === $log->recipient_phone && $s->message === $log->message && $s->created_at->gte($log->created_at))?->created_at]);
+
+        return view('sms.index', compact('logs', 'resentAt'));
     }
 }

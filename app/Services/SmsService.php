@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Models\SmsLog;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 class SmsService
@@ -70,7 +72,7 @@ class SmsService
         try {
             // Asked exactly like the school website's sender, which works
             // with the same keys: JSON answers, a short wait to connect.
-            $response = Http::withBasicAuth($apiKey, $secretKey)
+            $post = fn () => Http::withBasicAuth($apiKey, $secretKey)
                 ->acceptJson()
                 ->connectTimeout(5)
                 ->timeout(20)
@@ -84,6 +86,23 @@ class SmsService
                         'dest_addr' => $v['normalized'],
                     ])->all(),
                 ]);
+
+            // When the server could not even look up or connect to Beem
+            // (a passing network or DNS problem), Beem never got the message:
+            // wait a little and try again. Any other failure is not retried,
+            // so a message Beem may have received is never sent twice.
+            $waits = self::RETRY_WAITS;
+            while (true) {
+                try {
+                    $response = $post();
+                    break;
+                } catch (ConnectionException $e) {
+                    if ($waits === [] || ! self::neverReached($e->getMessage())) {
+                        throw $e;
+                    }
+                    Sleep::for(array_shift($waits))->seconds();
+                }
+            }
 
             $body = (array) ($response->json() ?? []);
             $success = $response->successful() && (($body['successful'] ?? false) === true || (int) ($body['code'] ?? 0) === 100);
@@ -108,6 +127,21 @@ class SmsService
             }
             return ['batch_id' => $batchId, 'sent' => 0, 'invalid' => $invalidCount, 'failed' => count($valid), 'error' => $e->getMessage()];
         }
+    }
+
+    /** Seconds to wait before each new try when Beem could not be reached at all. */
+    public const RETRY_WAITS = [2, 5];
+
+    /**
+     * Whether a send failed before reaching Beem: the server could not look
+     * up apisms.beem.africa or connect to it (cURL 6 or 7, or a lookup or
+     * connection timeout, e.g. "cURL error 28: Resolving timed out after
+     * 5000 milliseconds"). Beem never got such a message, so sending it
+     * again cannot text anyone twice.
+     */
+    public static function neverReached(?string $error): bool
+    {
+        return (bool) preg_match('/cURL error [67]:|Resolving timed out|Connection timed out|Could not resolve host|Failed to connect/i', (string) $error);
     }
 
     /**
