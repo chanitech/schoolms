@@ -51,9 +51,10 @@
                     <!-- Email -->
                     <div class="col-md-6">
                         <div class="form-group">
-                            <label>Email <span class="text-danger">*</span></label>
+                            <label>Email <small class="text-muted">(optional)</small></label>
                             <input type="email" name="email" class="form-control @error('email') is-invalid @enderror"
-                                   value="{{ old('email', $staff->email) }}" required>
+                                   value="{{ old('email', $emailValue) }}">
+                            <small class="form-text text-muted">Leave blank for staff who have no email. They sign in with their phone number and password instead.</small>
                             @error('email')
                                 <span class="invalid-feedback">{{ $message }}</span>
                             @enderror
@@ -203,6 +204,44 @@
                             @enderror
                         </div>
                     </div>
+
+                    @if($staff->user)
+                        <!-- Reset login password (optional) -->
+                        <div class="col-md-12 mt-2">
+                            <div class="card card-outline card-warning">
+                                <div class="card-header py-2">
+                                    <h3 class="card-title"><i class="fas fa-key mr-1"></i> Reset login password</h3>
+                                </div>
+                                <div class="card-body">
+                                    <p class="text-muted small mb-3">
+                                        Leave both boxes blank to keep the current password. Type a new one only to reset it —
+                                        for example when {{ $staff->user->name }} is locked out. The new password works at once;
+                                        tell them so they can sign in, and they can change it themselves afterwards.
+                                    </p>
+                                    <div class="row">
+                                        <div class="col-md-6">
+                                            <div class="form-group">
+                                                <label>New password</label>
+                                                <input type="text" name="password" autocomplete="new-password"
+                                                       class="form-control @error('password') is-invalid @enderror"
+                                                       placeholder="At least 8 characters">
+                                                @error('password')
+                                                    <span class="invalid-feedback">{{ $message }}</span>
+                                                @enderror
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="form-group">
+                                                <label>Repeat new password</label>
+                                                <input type="text" name="password_confirmation" autocomplete="new-password"
+                                                       class="form-control">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    @endif
 
                     <!-- Submit Buttons -->
                     <div class="col-md-12 mt-3">
