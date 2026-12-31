@@ -23,6 +23,7 @@
         <div class="card-body">
             <p class="text-muted mb-2">
                 Share these with <strong>{{ $creds['name'] }}</strong> now — this won't be shown again.
+                They sign in with their {{ !empty($creds['email']) ? 'email or phone number' : 'phone number' }} and the password below.
                 @if(!empty($creds['password_note']))
                     Their default password is <strong>{{ $creds['password_note'] }}</strong>; they should change it after logging in.
                 @endif
@@ -30,7 +31,12 @@
             <div class="table-responsive">
                 <table class="table table-bordered table-sm mb-0" style="max-width:420px">
                     <tr><th style="width:110px">School Code</th><td><code>{{ $creds['school_code'] ?? '—' }}</code></td></tr>
-                    <tr><th>Email</th><td><code>{{ $creds['email'] }}</code></td></tr>
+                    @if(!empty($creds['email']))
+                        <tr><th>Email</th><td><code>{{ $creds['email'] }}</code></td></tr>
+                    @endif
+                    @if(!empty($creds['phone']))
+                        <tr><th>Phone</th><td><code>{{ $creds['phone'] }}</code></td></tr>
+                    @endif
                     <tr><th>Password</th><td><code>{{ $creds['password'] }}</code></td></tr>
                 </table>
             </div>

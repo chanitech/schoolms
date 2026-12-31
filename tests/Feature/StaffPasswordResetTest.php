@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\School;
 use App\Models\Staff;
 use App\Models\User;
+use App\Services\PhoneLogin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
@@ -49,7 +50,10 @@ class StaffPasswordResetTest extends TestCase
     private function admin(): User
     {
         $admin = User::factory()->create(['school_id' => $this->school->id]);
-        $admin->assignRole(tap(Role::findOrCreate('Admin', 'web'))->givePermissionTo(Permission::findOrCreate('edit staff', 'web')));
+        $role = Role::findOrCreate('Admin', 'web');
+        $role->givePermissionTo(Permission::findOrCreate('edit staff', 'web'));
+        $role->givePermissionTo(Permission::findOrCreate('create staff', 'web'));
+        $admin->assignRole($role);
 
         return $admin;
     }
@@ -116,5 +120,50 @@ class StaffPasswordResetTest extends TestCase
     {
         $this->actingAs($this->admin())->get(route('staff.edit', $this->staff))
             ->assertOk()->assertSee('Reset login password')->assertSee('New password');
+    }
+
+    public function test_a_staff_member_can_be_created_without_an_email_and_logs_in_by_phone(): void
+    {
+        $this->actingAs($this->admin())->post(route('staff.store'), [
+            'first_name' => 'Grace', 'last_name' => 'Bank', 'email' => '', 'phone' => '0689639139',
+            'department_id' => $this->department->id, 'position' => 'Accountant',
+            'roles' => ['accountant'], 'basic_salary' => 400000, 'hire_date' => '2024-02-01',
+        ])->assertRedirect(route('staff.index'));
+
+        $user = User::where('phone', '0689639139')->first();
+        $this->assertNotNull($user);
+        // A placeholder email was stored, not a real one.
+        $this->assertStringContainsString('@staff.kitungwa.local', $user->email);
+        // She signs in by phone (School Code + phone + the phone as first password).
+        $this->assertNotNull(PhoneLogin::attempt($this->school, '0689639139', '0689639139'));
+        // The new-login panel offers the phone, not the placeholder email.
+        $creds = session('new_staff_credentials');
+        $this->assertNull($creds['email']);
+        $this->assertSame('0689639139', $creds['phone']);
+    }
+
+    public function test_the_edit_box_is_blank_for_a_placeholder_email_and_keeps_it_on_save(): void
+    {
+        // Give Chagonja no email: his account carries a placeholder.
+        $this->staff->user->forceFill(['email' => 'staff.0752569470@staff.kitungwa.local'])->save();
+        $this->staff->forceFill(['email' => 'staff.0752569470@staff.kitungwa.local'])->save();
+
+        $this->actingAs($this->admin())->get(route('staff.edit', $this->staff))
+            ->assertOk()->assertDontSee('staff.0752569470@staff.kitungwa.local');
+
+        // Saving with the box left blank keeps a placeholder (not a crash, not a real email).
+        $this->actingAs($this->admin())->put(route('staff.update', $this->staff), $this->payload(['email' => '']))
+            ->assertRedirect(route('staff.index'));
+        $this->assertStringContainsString('@staff.kitungwa.local', $this->staff->user->fresh()->email);
+    }
+
+    public function test_a_real_email_is_kept_as_typed(): void
+    {
+        $this->actingAs($this->admin())->put(route('staff.update', $this->staff), $this->payload([
+            'email' => 'john.chagonja@kass.ac.tz',
+        ]))->assertRedirect(route('staff.index'));
+
+        $this->assertSame('john.chagonja@kass.ac.tz', $this->staff->user->fresh()->email);
+        $this->assertSame('john.chagonja@kass.ac.tz', $this->staff->fresh()->email);
     }
 }

@@ -51,9 +51,10 @@
                     <!-- Email -->
                     <div class="col-md-6">
                         <div class="form-group">
-                            <label>Email <span class="text-danger">*</span></label>
+                            <label>Email <small class="text-muted">(optional)</small></label>
                             <input type="email" name="email" class="form-control @error('email') is-invalid @enderror"
-                                   value="{{ old('email', $staff->email) }}" required>
+                                   value="{{ old('email', $emailValue) }}">
+                            <small class="form-text text-muted">Leave blank for staff who have no email. They sign in with their phone number and password instead.</small>
                             @error('email')
                                 <span class="invalid-feedback">{{ $message }}</span>
                             @enderror
