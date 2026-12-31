@@ -8,6 +8,7 @@ use App\Models\Department;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Spatie\Permission\Models\Role;
 
 class StaffController extends Controller
@@ -136,11 +137,16 @@ class StaffController extends Controller
             'basic_salary'  => 'required|numeric|min:0',
             'hire_date'     => 'required|date|before_or_equal:today',
             'biometric_id'  => ['nullable', 'string', 'max:50', Rule::unique('staff', 'biometric_id')->where('school_id', $staff->school_id)->ignore($staff->id)],
+            // Optional: an admin may set a new login password here (the staff
+            // Edit page has no other way to reset it). Left blank, the
+            // password is untouched. "confirmed" needs password_confirmation.
+            'password'      => ['nullable', 'confirmed', Password::min(8)],
         ]);
 
         // Update user info
+        $passwordWasReset = false;
         if ($staff->user) {
-            $staff->user->update([
+            $userData = [
                 'first_name' => $request->first_name,
                 'last_name'  => $request->last_name,
                 'name'       => $request->first_name . ' ' . $request->last_name,
@@ -149,7 +155,16 @@ class StaffController extends Controller
                 // an old number left on the account is never used again.
                 'phone'      => $request->filled('phone') ? $request->phone : null,
                 'fee_bank'   => $request->input('fee_bank') ?: null,
-            ]);
+            ];
+
+            // Only when the admin typed a new password (the User model's
+            // 'hashed' cast hashes it); blank leaves the current one in place.
+            if ($request->filled('password')) {
+                $userData['password'] = $request->password;
+                $passwordWasReset = true;
+            }
+
+            $staff->user->update($userData);
 
             // Sync roles
             $staff->user->syncRoles($request->roles);
@@ -175,7 +190,20 @@ class StaffController extends Controller
             'biometric_id'  => $request->biometric_id,
         ]);
 
-        return redirect()->route('staff.index')->with('success', 'Staff updated successfully.');
+        $redirect = redirect()->route('staff.index')
+                              ->with('success', 'Staff updated successfully.' . ($passwordWasReset ? ' A new login password was set.' : ''));
+
+        if ($passwordWasReset) {
+            $redirect->with('new_staff_credentials', [
+                'name'          => $staff->user->name,
+                'email'         => $staff->user->email,
+                'password'      => $request->password,
+                'password_note' => null,
+                'school_code'   => app()->bound('currentSchool') ? app('currentSchool')->slug : null,
+            ]);
+        }
+
+        return $redirect;
     }
 
     // Delete staff
